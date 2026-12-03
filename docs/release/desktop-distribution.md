@@ -16,13 +16,15 @@ macOS ARM64 安装包在 Apple Silicon Mac 上原生生成；macOS x64 安装包
 
 产品版本遵循 [Semantic Versioning](https://semver.org/)，并以仓库根目录 `package.json` 的 `version` 为唯一来源。Tauri 在打包时读取该值，Vite 也会在构建桌面前端时将它注入聊天和设置侧栏的版本标签。
 
-准备新版本时，在干净的发布分支上执行：
+准备补丁版本时，在仓库根目录执行：
 
 ```bash
-pnpm version 0.1.0 --no-git-tag-version
+pnpm version patch
 ```
 
-将 `0.1.0` 替换为目标版本。该命令只更新版本文件，不自动提交或创建 Git tag。不要单独修改 `tauri.conf.json` 或 UI 中的版本号。
+也可用 `pnpm version minor` 或 `pnpm version major` 升级次版本或主版本，或用 `pnpm version 0.1.5` 指定版本。[`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) 中的 `gitTagVersion: false` 让命令只更新版本文件，不自动提交或创建 Git tag。不要单独修改 `tauri.conf.json` 或 UI 中的版本号。
+
+`pnpm version` 默认仍要求工作区干净。如果要把版本号和现有改动一起提交，可用 `pnpm version patch --no-git-checks` 跳过本次检查。
 
 ## 发版流程
 
