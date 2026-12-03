@@ -26,7 +26,10 @@ export function createTodoWriteTool(execute: ToolExecutor): AgentTool {
           minimum: 1,
           description: "读取到的最新组版本；创建新组传 null。",
         },
-        title: stringProperty("目标标题，最多 150 个字符。"),
+        title: {
+          type: ["string", "null"],
+          description: "目标标题，最多 150 个字符；创建新组必填，更新时传 null 沿用已有标题。",
+        },
         status: {
           type: "string",
           enum: ["active", "paused", "completed", "cancelled"],

@@ -25,6 +25,16 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Opens a validated HTTP(S) URL in the system browser. Rejects other schemes and reports launch errors.
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let url = tauri::Url::parse(&url).map_err(|_| "Invalid web URL".to_owned())?;
+    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+        return Err("Only HTTP and HTTPS URLs are supported".to_owned());
+    }
+    open::that_detached(url.as_str()).map_err(|_| "Could not open the system browser".to_owned())
+}
+
 /// Starts the native Tauri shell and its packaged Backend lifecycle.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -34,9 +44,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build());
+        .plugin(tauri_plugin_notification::init());
 
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -70,7 +78,9 @@ pub fn run() {
             notification::send_system_notification,
             image_export::save_generated_image,
             video_export::save_generated_video,
-            updater::check_update
+            open_external_url,
+            updater::check_update,
+            updater::open_update_release
         ])
         .setup(|app| {
             #[cfg(desktop)]

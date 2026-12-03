@@ -52,12 +52,12 @@ export const sessionTaskGroupPageSchema = z
   .strict();
 export type SessionTaskGroupPage = z.infer<typeof sessionTaskGroupPageSchema>;
 
-/** 新建传空身份和版本；更新必须携带读取到的版本，防止旧列表覆盖新进度。 */
+/** 新建传空身份和版本且标题必填；更新必须携带读取到的版本，标题传 null 沿用已有值。 */
 export const writeTaskGroupRequestSchema = z
   .object({
     groupId: compactUuidSchema.nullable(),
     expectedRevision: z.number().int().positive().safe().nullable(),
-    title: sessionTaskGroupSchema.shape.title,
+    title: sessionTaskGroupSchema.shape.title.nullable(),
     status: taskGroupStatusSchema,
     todos: z
       .array(
@@ -78,6 +78,8 @@ export const writeTaskGroupRequestSchema = z
         code: "custom",
         message: "新建时 groupId 和 expectedRevision 均为空，更新时均须提供。",
       });
+    if (value.groupId === null && value.title === null)
+      context.addIssue({ code: "custom", message: "创建任务组时 title 必填。" });
     if (new Set(value.todos.map((todo) => todo.content)).size !== value.todos.length)
       context.addIssue({ code: "custom", message: "步骤描述不能重复。" });
     if (value.todos.filter((todo) => todo.status === "in_progress").length > 1)

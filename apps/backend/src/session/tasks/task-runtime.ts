@@ -159,6 +159,9 @@ export class SessionTaskRuntime {
         "已结束的任务组不能恢复，请为新目标创建任务组。",
       );
     if (this.pending.has(context.toolCallId)) throw conflict();
+    // 更新未提供标题时沿用已有标题；schema 已保证新建必填，此处兼做类型收窄。
+    const title = request.title ?? existing?.title;
+    if (!title) throw new ApiServiceError("INVALID_REQUEST", "创建任务组必须提供标题。");
     const now = new Date().toISOString();
     const unfinished = request.todos.some(
       (todo) => todo.status === "pending" || todo.status === "in_progress",
@@ -174,7 +177,7 @@ export class SessionTaskRuntime {
     const group: SessionTaskGroup = {
       groupId: existing?.groupId ?? randomUUID().replaceAll("-", ""),
       sessionId: this.sessionId,
-      title: request.title,
+      title,
       status,
       todos: request.todos,
       lastRunId: identity.runId,
