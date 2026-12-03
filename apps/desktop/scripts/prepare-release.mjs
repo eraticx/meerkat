@@ -53,6 +53,15 @@ const QUICKJS_RESOURCE_FILES = new Set([
   "dist/node_modules/quickjs-wasi/quickjs.wasm",
 ]);
 const RIPGREP_DIRECTORY = "tools";
+// Upstream prebuilt binaries/WASM can embed their own CI builder's home directory
+// (e.g. /Users/runner in @vscode/ripgrep), which collides with homedir() on GitHub Actions.
+const UPSTREAM_PREBUILT_BINARY_FILES = new Set([
+  SQLITE_BINDING_FILE,
+  `dist/${PHOTON_WASM_FILE}`,
+  "dist/node_modules/quickjs-wasi/quickjs.wasm",
+  `${RIPGREP_DIRECTORY}/rg`,
+  `${RIPGREP_DIRECTORY}/rg.exe`,
+]);
 const THIRD_PARTY_NOTICES_FILE = "THIRD-PARTY-NOTICES.txt";
 const RUNTIME_VERIFICATION_TIMEOUT_MS = 20_000;
 const MAX_BACKEND_RESOURCE_FILES = 128;
@@ -677,6 +686,7 @@ async function collectPackageDirectories(nodeModulesDirectory, packageDirectorie
 /** Rejects build-host paths, credentials and sensitive files before Tauri sees the resources. */
 async function assertSafeBackendDeployment(deploymentDirectory, stagingRoot) {
   const ownedFiles = await collectOwnedDeploymentFiles(deploymentDirectory);
+  const projectPaths = pathRepresentations([workspaceRoot, stagingRoot]);
   const forbiddenPaths = pathRepresentations([workspaceRoot, homedir(), stagingRoot]);
 
   for (const file of ownedFiles) {
@@ -694,7 +704,10 @@ async function assertSafeBackendDeployment(deploymentDirectory, stagingRoot) {
     }
 
     const content = await readFile(file);
-    if (forbiddenPaths.some((path) => content.includes(path))) {
+    const pathsToReject = UPSTREAM_PREBUILT_BINARY_FILES.has(relativePath)
+      ? projectPaths
+      : forbiddenPaths;
+    if (pathsToReject.some((path) => content.includes(path))) {
       throw new Error(`Build-host path remains in Backend deployment: ${relativePath}`);
     }
     if (!content.includes(0)) {
