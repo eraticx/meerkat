@@ -5,6 +5,7 @@ import { HashRouter } from "react-router";
 import { App } from "@/app";
 import { DesktopBootstrap } from "@/components/desktop-bootstrap";
 import { LocaleProvider } from "@/components/locale-provider";
+import { promptForStartupUpdate } from "@/lib/app-update";
 import "@/styles.css";
 
 const root = document.getElementById("root");
@@ -24,3 +25,5 @@ createRoot(root).render(
     </LocaleProvider>
   </StrictMode>,
 );
+
+void promptForStartupUpdate();

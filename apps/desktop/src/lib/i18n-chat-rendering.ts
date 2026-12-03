@@ -10,4 +10,8 @@ export const chatRenderingMessages = {
   查看图表源码: { en: "View diagram source", "zh-CN": "查看图表源码" },
   跳到最早消息: { en: "Jump to earliest message", "zh-CN": "跳到最早消息" },
   对话消息: { en: "Conversation messages", "zh-CN": "对话消息" },
+  "无法在浏览器中打开此链接。": {
+    en: "Could not open this link in the browser.",
+    "zh-CN": "无法在浏览器中打开此链接。",
+  },
 } as const;

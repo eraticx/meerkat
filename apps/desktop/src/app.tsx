@@ -6,6 +6,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
 import { AppNavigationProvider } from "@/components/app-navigation-provider";
 import { TitlebarNavigation } from "@/components/titlebar-navigation";
 import { useSessionWorkspace } from "@/features/session/hooks/use-session-workspace";
+import { checkForAppUpdate } from "@/lib/app-update";
 import { t, useLocaleStore } from "@/lib/i18n";
 
 const CHECK_FOR_UPDATES_EVENT = "meerkat://check-for-updates";
@@ -82,9 +83,8 @@ export function App() {
     let stopListening: (() => void) | undefined;
 
     void listen(CHECK_FOR_UPDATES_EVENT, () => {
-      navigate(`/settings/about?check=${Date.now()}`, {
-        replace: location.pathname === "/settings/about",
-      });
+      void checkForAppUpdate();
+      navigate("/settings/about", { replace: location.pathname === "/settings/about" });
     })
       .then((unlisten) => {
         if (disposed) unlisten();

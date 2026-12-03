@@ -116,23 +116,6 @@ interface PersonalizationSettingsState {
   error: string | null;
 }
 
-export type UpdatePhase =
-  | "idle"
-  | "checking"
-  | "current"
-  | "check-failed"
-  | "available"
-  | "downloading"
-  | "installing"
-  | "install-failed";
-
-interface AppUpdateState {
-  phase: UpdatePhase;
-  updateVersion: string | null;
-  progress: number | null;
-  error: string | null;
-}
-
 interface SettingsState {
   agent: AgentSettingsState;
   model: ModelSettingsState;
@@ -140,7 +123,6 @@ interface SettingsState {
   mcp: McpSettingsState;
   permission: PermissionSettingsState;
   personalization: PersonalizationSettingsState;
-  appUpdate: AppUpdateState;
 }
 
 interface SettingsActions {
@@ -174,11 +156,6 @@ interface SettingsActions {
     update: StateUpdate<PersonalizationSettingsState[K]>,
   ) => void;
   resetPersonalization: () => void;
-  setAppUpdateField: <K extends keyof AppUpdateState>(
-    field: K,
-    update: StateUpdate<AppUpdateState[K]>,
-  ) => void;
-  resetAppUpdate: () => void;
 }
 
 const initialAgentState = (): AgentSettingsState => ({
@@ -251,13 +228,6 @@ const initialPersonalizationState = (): PersonalizationSettingsState => ({
   error: null,
 });
 
-const initialAppUpdateState = (): AppUpdateState => ({
-  phase: "checking",
-  updateVersion: null,
-  progress: null,
-  error: null,
-});
-
 /** Route-scoped settings data with independent slices and reset actions per settings page. */
 export const useSettingsStore = create<SettingsState & SettingsActions>()((set) => ({
   agent: initialAgentState(),
@@ -266,7 +236,6 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()((set) 
   mcp: initialMcpState(),
   permission: initialPermissionState(),
   personalization: initialPersonalizationState(),
-  appUpdate: initialAppUpdateState(),
   setAgentField: (field, update) =>
     set((state) => ({ agent: updateField(state.agent, field, update) })),
   resetAgent: () => set({ agent: initialAgentState() }),
@@ -284,9 +253,6 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()((set) 
   setPersonalizationField: (field, update) =>
     set((state) => ({ personalization: updateField(state.personalization, field, update) })),
   resetPersonalization: () => set({ personalization: initialPersonalizationState() }),
-  setAppUpdateField: (field, update) =>
-    set((state) => ({ appUpdate: updateField(state.appUpdate, field, update) })),
-  resetAppUpdate: () => set({ appUpdate: initialAppUpdateState() }),
 }));
 
 function updateField<T, K extends keyof T>(state: T, field: K, update: StateUpdate<T[K]>): T {
