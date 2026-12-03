@@ -47,6 +47,12 @@ pnpm version 0.1.0 --no-git-tag-version
 - **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）、`macos-15-intel`（Intel）和 `windows-latest`（x64）三个原生 Runner 上并行构建 `.dmg` 与 NSIS `.exe` 安装包，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。在 GitHub 页面核对产物与说明后点击 Publish 即可公开。
 - **手动试跑**：在 GitHub Actions 页面的 **Release Desktop** 工作流中点击 **Run workflow**（`workflow_dispatch`），会完整执行校验与三平台构建，并将安装包上传为 Workflow Artifacts 供下载验证，不会创建 GitHub Release。
 
+## 软件更新检查
+
+正式桌面版每次启动进程时在后台查询 [GitHub Releases 的最新正式版](https://api.github.com/repos/eraticx/meerkat/releases/latest)，按 SemVer 比较发布标签与应用版本，不阻塞应用启动。恢复托盘窗口不会重复检查，开发版也不自动检查。没有新版或检查失败时不弹窗；用户可从「设置 → 关于」或 macOS 应用菜单手动检查，进行中的请求会复用。
+
+发现新版时显示版本号，并提供「前往 GitHub 下载」和「稍后再说」。用户确认后，在系统浏览器打开该版本的 Release 页面，自行选择安装包；应用不自动下载或安装。
+
 ## 构建前提
 
 - Node.js 24.x（`>=24 <25`）；安装包内嵌的运行时固定为 `24.18.1`。

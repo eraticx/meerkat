@@ -40,13 +40,62 @@ const mermaid: NonNullable<PluginConfig["mermaid"]> = {
   },
 };
 
-/** 共用预览与对话使用同一套插件；CJK 与公式的处理顺序由 Streamdown 组合。 */
-export const markdownPlugins = { code, cjk, math, mermaid } satisfies PluginConfig;
+/** 共用预览与对话使用同一套插件；粗体裸链在 CJK 标点分离后修复。 */
+export const markdownPlugins = {
+  code,
+  cjk: { ...cjk, remarkPluginsAfter: [...cjk.remarkPluginsAfter, remarkStrongAutolinks] },
+  math,
+  mermaid,
+} satisfies PluginConfig;
 
 interface MarkdownLinkNode {
   type: string;
   url?: string;
+  value?: string;
   children?: MarkdownLinkNode[];
+  position?: { start: { offset?: number } };
+}
+
+/** 裸链在紧邻中文标点时可能吞掉闭合星号；用源位置区分粗体语法和显式链接。 */
+function remarkStrongAutolinks() {
+  return (tree: MarkdownLinkNode, file: { readonly value: unknown }): void => {
+    const source = file.value;
+    if (typeof source !== "string") return;
+    const visit = (node: MarkdownLinkNode): void => {
+      const children = node.children;
+      if (!children) return;
+      for (let index = 1; index < children.length; index += 1) {
+        const previous = children[index - 1];
+        const link = children[index];
+        const label = link?.children?.[0];
+        const offset = link?.position?.start.offset;
+        const url = link?.url;
+        if (
+          previous?.type !== "text" ||
+          !previous.value?.endsWith("**") ||
+          link?.type !== "link" ||
+          link.children?.length !== 1 ||
+          label?.type !== "text" ||
+          typeof url !== "string" ||
+          label.value !== url ||
+          !/^https?:\/\//i.test(url) ||
+          !url.endsWith("**") ||
+          url.endsWith("***") ||
+          offset === undefined ||
+          offset < 2 ||
+          !source.startsWith("**" + url, offset - 2) ||
+          /[\\*]/.test(source.charAt(offset - 3))
+        )
+          continue;
+        previous.value = previous.value.slice(0, -2);
+        link.url = url.slice(0, -2);
+        label.value = link.url;
+        children[index] = { type: "strong", children: [link] };
+      }
+      children.forEach(visit);
+    };
+    visit(tree);
+  };
 }
 
 /** 在消毒前将合法本地目标封装为片段 URL，避免开放 file 或盘符等额外协议。 */

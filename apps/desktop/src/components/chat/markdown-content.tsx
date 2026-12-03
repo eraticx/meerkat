@@ -1,3 +1,5 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { message } from "@tauri-apps/plugin-dialog";
 import { isValidElement, memo, useMemo, type ComponentProps, type ReactNode } from "react";
 import { defaultUrlTransform } from "react-markdown";
 import {
@@ -15,6 +17,7 @@ import {
   markdownRemarkPlugins,
   restoreMarkdownFileLink,
 } from "./markdown-plugins";
+import { t } from "@/lib/i18n";
 import { parseLocalFileLink } from "@/lib/local-file-link";
 
 /**
@@ -33,16 +36,7 @@ const defaultComponents: Components = {
   blockquote: (props) => (
     <blockquote className="my-2 border-l-2 pl-3 text-muted-foreground">{props.children}</blockquote>
   ),
-  a: (props) => (
-    <a
-      href={props.href}
-      target="_blank"
-      rel="noreferrer"
-      className="font-medium underline underline-offset-2 hover:text-foreground/80"
-    >
-      {props.children}
-    </a>
-  ),
+  a: (props) => <MarkdownAnchor href={props.href}>{props.children}</MarkdownAnchor>,
   hr: () => <hr className="my-4 border-t" />,
   code: MarkdownCode,
   table: (props) => (
@@ -110,6 +104,35 @@ interface MarkdownContentProps {
   readonly onFileLinkClick?: (target: string) => boolean;
 }
 
+/** 项目文件交给工作区；桌面端的 HTTP(S) 由系统浏览器打开，失败时提示。 */
+function MarkdownAnchor({
+  href,
+  children,
+  onFileLinkClick,
+}: Pick<ComponentProps<"a">, "href" | "children"> & Pick<MarkdownContentProps, "onFileLinkClick">) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="font-medium underline underline-offset-2 hover:text-foreground/80"
+      onClick={(event) => {
+        if (!href || event.defaultPrevented) return;
+        if (onFileLinkClick?.(href)) {
+          event.preventDefault();
+        } else if (isTauri() && /^https?:\/\//i.test(href)) {
+          event.preventDefault();
+          void invoke("open_external_url", { url: href }).catch(() =>
+            message(t("无法在浏览器中打开此链接。"), { kind: "error" }).catch(() => undefined),
+          );
+        }
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 /**
  * 共用的安全 Markdown 入口，组合代码高亮、公式、CJK 与 Mermaid。
  * 保留本地链接处理和可选文本边界；稳定内容由 memo 避免随流式列表重复解析。
@@ -125,17 +148,9 @@ export const MarkdownContent = memo(function MarkdownContent({
         ? {
             ...defaultComponents,
             a: (props) => (
-              <a
-                href={props.href}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium underline underline-offset-2 hover:text-foreground/80"
-                onClick={(event) => {
-                  if (props.href && onFileLinkClick(props.href)) event.preventDefault();
-                }}
-              >
+              <MarkdownAnchor href={props.href} onFileLinkClick={onFileLinkClick}>
                 {props.children}
-              </a>
+              </MarkdownAnchor>
             ),
           }
         : defaultComponents,
