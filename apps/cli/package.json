@@ -1,0 +1,26 @@
+{
+  "name": "@meerkat/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/main.js",
+  "bin": {
+    "meerkat": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "start": "node dist/main.js",
+    "test": "vitest run --config ../../packages/vitest-config/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@meerkat/local-client": "workspace:*",
+    "@meerkat/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@meerkat/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

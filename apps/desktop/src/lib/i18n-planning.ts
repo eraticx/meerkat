@@ -1,0 +1,66 @@
+/** 计划模式入口、退出操作与聊天提示文案。 */
+export const planningMessages = {
+  计划模式: { en: "Plan mode", "zh-CN": "计划模式" },
+  退出计划模式: { en: "Exit plan mode", "zh-CN": "退出计划模式" },
+  "描述需求或补充方案意见...": {
+    en: "Describe the task or suggest changes to the plan...",
+    "zh-CN": "描述需求或补充方案意见...",
+  },
+  "进入计划模式，通过对话讨论需求和方案": {
+    en: "Enter plan mode to discuss requirements and plans in chat",
+    "zh-CN": "进入计划模式，通过对话讨论需求和方案",
+  },
+  "进入计划模式，生成、编辑会话 Markdown 计划并按计划实施": {
+    en: "Enter plan mode to create and edit a session Markdown plan, then implement it",
+    "zh-CN": "进入计划模式，生成、编辑会话 Markdown 计划并按计划实施",
+  },
+  会话计划: { en: "Session plans", "zh-CN": "会话计划" },
+  当前计划: { en: "Current plan", "zh-CN": "当前计划" },
+  随会话删除: { en: "Deleted with the session", "zh-CN": "随会话删除" },
+  "查看 / 编辑": { en: "View / edit", "zh-CN": "查看 / 编辑" },
+  实施: { en: "Implement", "zh-CN": "实施" },
+  "正在启动…": { en: "Starting…", "zh-CN": "正在启动…" },
+  已开始实施: { en: "Implementation started", "zh-CN": "已开始实施" },
+  保存并实施: { en: "Save and implement", "zh-CN": "保存并实施" },
+  重新加载: { en: "Reload", "zh-CN": "重新加载" },
+  计划视图: { en: "Plan view", "zh-CN": "计划视图" },
+  预览: { en: "Preview", "zh-CN": "预览" },
+  编辑: { en: "Edit", "zh-CN": "编辑" },
+  计划标题: { en: "Plan title", "zh-CN": "计划标题" },
+  计划正文: { en: "Plan content", "zh-CN": "计划正文" },
+  正在加载计划: { en: "Loading plan", "zh-CN": "正在加载计划" },
+  未保存修改: { en: "Unsaved changes", "zh-CN": "未保存修改" },
+  "放弃未保存的计划修改？": {
+    en: "Discard unsaved plan changes?",
+    "zh-CN": "放弃未保存的计划修改？",
+  },
+  "计划已更新。本地修改已保留，请复制需要的内容后重新加载。": {
+    en: "The plan changed. Your edits are retained; copy any needed content before reloading.",
+    "zh-CN": "计划已更新。本地修改已保留，请复制需要的内容后重新加载。",
+  },
+  计划读取: { en: "Plan reading", "zh-CN": "计划读取" },
+  正在读取计划: { en: "Reading plan", "zh-CN": "正在读取计划" },
+  已读取计划: { en: "Plan read", "zh-CN": "已读取计划" },
+  计划保存: { en: "Plan saving", "zh-CN": "计划保存" },
+  正在保存计划: { en: "Saving plan", "zh-CN": "正在保存计划" },
+  已保存计划: { en: "Plan saved", "zh-CN": "已保存计划" },
+  计划保存失败: { en: "Failed to save plan", "zh-CN": "计划保存失败" },
+  "会话正在执行其他操作。": { en: "The session is busy.", "zh-CN": "会话正在执行其他操作。" },
+  "会话分支已变化，请重新加载计划。": {
+    en: "The session branch changed. Reload the plan.",
+    "zh-CN": "会话分支已变化，请重新加载计划。",
+  },
+  "计划不存在或尚未生成。": {
+    en: "The plan does not exist or has not been created.",
+    "zh-CN": "计划不存在或尚未生成。",
+  },
+  "计划文件已丢失，请重新生成。": {
+    en: "The plan file is missing. Please create it again.",
+    "zh-CN": "计划文件已丢失，请重新生成。",
+  },
+  "计划内容已变化，请重新加载后再保存或实施。": {
+    en: "The plan changed. Reload it before saving or implementing.",
+    "zh-CN": "计划内容已变化，请重新加载后再保存或实施。",
+  },
+  "计划正文超过 200 KiB。": { en: "The plan exceeds 200 KiB.", "zh-CN": "计划正文超过 200 KiB。" },
+} as const;

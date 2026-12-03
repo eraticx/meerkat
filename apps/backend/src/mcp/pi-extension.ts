@@ -1,0 +1,396 @@
+import { join, resolve } from "node:path";
+
+import { getCurrentTools } from "@earendil-works/pi-ai";
+import {
+  createMcpExtension,
+  createToolSearchExtension,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ExtensionFactory,
+  type InlineExtension,
+  type McpServerConfig,
+  type McpTransportFactory,
+  type SessionManager,
+  type ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
+import { createMcpTransport } from "@meerkat/mcp-client";
+import {
+  createRegisteredToolDefinition,
+  type AgentPermissionContext,
+  type ToolExecutionService,
+} from "@meerkat/tool-execution";
+import type { McpServerDetail } from "@meerkat/protocol";
+
+import type { McpServerService } from "./configure.js";
+import { describeMcpConnectionFailure } from "./connection-error.js";
+
+interface PiMcpOptions {
+  readonly service: McpServerService;
+  readonly execution: ToolExecutionService;
+  readonly permission: AgentPermissionContext;
+  readonly agentDirectory: string;
+  readonly manager: SessionManager;
+  readonly resolveRequestedServer: (prompt: string) => string | null;
+}
+
+/**
+ * Hosts Pi's MCP and tool-search extensions behind Meerkat policy and durable tool execution.
+ * @param options - Backend configuration, mutable permission context and scoped Pi data directory.
+ * @returns One Session extension; Pi owns connections and shutdown, Meerkat owns approvals/config.
+ */
+export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
+  return {
+    name: "meerkat-pi-mcp",
+    hidden: true,
+    factory: async (pi) => {
+      const status = options.service.registerRuntimeStatus();
+      const registered = new Set<string>();
+      const declined = new Set<string>();
+      const changes = new Set<Promise<unknown>>();
+      const generations = new Map<string, symbol>();
+      const restoredTools = new Set(
+        getCurrentTools(options.manager.buildSessionContext().messages).map((tool) => tool.name),
+      );
+      let requestedServers: readonly string[] | undefined;
+      let disposed = false;
+
+      const ensureServers = async (ctx: ExtensionContext, ids?: readonly string[]) => {
+        const candidates = (ids ?? options.service.listServers().map((server) => server.id))
+          .filter((id) => !registered.has(id))
+          .flatMap((id) => {
+            const server = options.service.getServer(id);
+            return server?.enabled ? [server] : [];
+          });
+        if (candidates.length === 0) return;
+        if (candidates.some((server) => declined.has(server.id))) {
+          throw new Error("本次请求未获准连接所需的 MCP 服务。");
+        }
+        if (options.permission.mode !== "full-access") {
+          const confirmed = await ctx.ui.confirm(
+            "连接 MCP 服务",
+            `连接以下服务并读取工具目录：${candidates.map((server) => server.name).join("、")}。`,
+            ctx.signal ? { signal: ctx.signal } : undefined,
+          );
+          if (!confirmed) {
+            for (const server of candidates) declined.add(server.id);
+            throw new Error("MCP 连接未获用户确认。");
+          }
+        }
+        ctx.signal?.throwIfAborted();
+        if (disposed) throw new Error("当前 MCP 运行时已关闭。");
+        for (const server of candidates) {
+          pi.registerMcpServer(server.id, toPiConfig(server));
+          registered.add(server.id);
+        }
+        // Preparation has no turn signal yet; Pi's tool-call hook waits for readiness once running.
+        if (ctx.signal) await waitForRegistration(Promise.all([...changes]), ctx.signal);
+      };
+
+      pi.on("session_start", async (_event, ctx) => {
+        if (options.service.listServers().some((server) => server.enabled)) {
+          pi.setActiveTools([...new Set([...pi.getActiveTools(), "tool_search"])]);
+        }
+        if (options.permission.mode === "full-access") await ensureServers(ctx);
+      });
+      pi.on("before_agent_start", async (event, ctx) => {
+        if (event.messageType !== "user") return;
+        const requested = options.resolveRequestedServer(event.prompt);
+        requestedServers = requested ? [requested] : undefined;
+        if (requested) await ensureServers(ctx, requestedServers);
+      });
+      pi.on("tool_call", async (event, ctx) => {
+        if (event.toolName === "tool_search") await ensureServers(ctx, requestedServers);
+        if (event.toolName === "codemode") {
+          const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
+          const reach = tool?.reachesTools?.(event.input);
+          const resources = [
+            "list_mcp_resources",
+            "list_mcp_resource_templates",
+            "read_mcp_resource",
+          ];
+          const targets =
+            reach === "all" || reach?.some((word) => resources.includes(word))
+              ? requestedServers
+              : options.service
+                  .listServers()
+                  .filter((server) =>
+                    reach?.some((word) => word.includes(`mcp__${server.id}`) || word === server.id),
+                  )
+                  .map((server) => server.id);
+          await ensureServers(ctx, targets);
+        }
+      });
+      pi.on("agent_settled", () => declined.clear());
+      pi.on("session_shutdown", () => {
+        disposed = true;
+        status.close();
+      });
+
+      const nativeApi: ExtensionAPI = {
+        ...pi,
+        registerTool: ((definition: ToolDefinition) => {
+          const serverId = definition.namespace?.name.replace(/^mcp__/, "");
+          const server = serverId ? options.service.getServer(serverId) : null;
+          const discovery = definition.name === "tool_search";
+          const wrapped = options.execution.registerTool(
+            createRegisteredToolDefinition(definition, {
+              requiresApproval: !discovery,
+              ...(!discovery ? { resultSource: "mcp" as const } : {}),
+              permission: discovery
+                ? { kind: "read" }
+                : {
+                    kind: "other",
+                    check: (input) => {
+                      const resourceServer =
+                        input &&
+                        typeof input === "object" &&
+                        "server" in input &&
+                        typeof input.server === "string"
+                          ? input.server
+                          : undefined;
+                      const targets = serverId
+                        ? [serverId]
+                        : resourceServer
+                          ? [resourceServer]
+                          : [...registered];
+                      if (
+                        definition.exposure === "hidden" ||
+                        targets.some((id) => !options.service.getServer(id)?.enabled)
+                      ) {
+                        return { behavior: "deny", reason: "该 MCP 工具或服务已停用。" };
+                      }
+                      return { behavior: "ask", reason: "MCP 工具执行需要用户确认。" };
+                    },
+                  },
+            }),
+          );
+          pi.registerTool({
+            ...definition,
+            ...(discovery ? { executionMode: "sequential" as const } : {}),
+            ...(server && definition.namespace
+              ? {
+                  namespace: {
+                    ...definition.namespace,
+                    aliases: [...new Set([...(definition.namespace.aliases ?? []), server.name])],
+                  },
+                }
+              : {}),
+            execute: wrapped.execute,
+          });
+          // SDK initialization supplies base tools explicitly; restore recorded MCP tools as they arrive.
+          if (
+            !discovery &&
+            definition.exposure !== "hidden" &&
+            restoredTools.delete(definition.name)
+          ) {
+            pi.setActiveTools([...new Set([...pi.getActiveTools(), definition.name])]);
+          }
+        }) as ExtensionAPI["registerTool"],
+        on: ((event: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) => {
+          if (event !== "mcp_servers_change") return Reflect.apply(pi.on, pi, [event, handler]);
+          return pi.on("mcp_servers_change", (event, ctx) => {
+            const pending = Promise.resolve(handler(event, ctx)).then(() => undefined);
+            changes.add(pending);
+            void pending.finally(() => changes.delete(pending)).catch(() => undefined);
+            return pending;
+          });
+        }) as ExtensionAPI["on"],
+      };
+
+      const createTransport: McpTransportFactory = (entry, cwd, authProvider) => {
+        const generation = Symbol();
+        generations.set(entry.name, generation);
+        let lastUnauthorizedStatus: number | null = null;
+        const onUnauthorized = authProvider?.onUnauthorized?.bind(authProvider);
+        const observedAuthProvider =
+          authProvider && onUnauthorized
+            ? {
+                token: () => authProvider.token(),
+                onUnauthorized: async (context: Parameters<typeof onUnauthorized>[0]) => {
+                  lastUnauthorizedStatus = context.response.status;
+                  return onUnauthorized(context);
+                },
+              }
+            : authProvider;
+        const transport = createMcpTransport(
+          "url" in entry.config
+            ? {
+                transport: "streamable-http",
+                url: entry.config.url,
+                headers: entry.config.headers ?? {},
+              }
+            : {
+                transport: "stdio",
+                command: entry.config.command,
+                args: entry.config.args ?? [],
+                env: entry.config.env ?? {},
+              },
+          "cwd" in entry.config ? resolve(cwd, entry.config.cwd ?? ".") : cwd,
+          observedAuthProvider,
+        );
+        // Server log bodies are untrusted and may contain credentials or private paths.
+        const onMessage = transport.onMessage.bind(transport);
+        transport.onMessage = (listener) =>
+          onMessage((message) => {
+            if ("method" in message && message.method === "notifications/message") {
+              listener({
+                jsonrpc: "2.0",
+                method: message.method,
+                params: { level: "info", data: "[MCP server log content omitted]" },
+              });
+            } else listener(message);
+          });
+        const update = (value: Parameters<typeof status.update>[1]) => {
+          if (!disposed && generations.get(entry.name) === generation)
+            status.update(entry.name, value);
+        };
+        const requests = new Map<unknown, string>();
+        let count = 0;
+        let failed = false;
+        let closing = false;
+        const failure = (error: unknown) => {
+          failed = true;
+          const failureInfo = describeMcpConnectionFailure(error, {
+            fallbackHttpStatus: lastUnauthorizedStatus,
+          });
+          update({
+            state: "failed",
+            toolCount: null,
+            httpStatus: failureInfo.httpStatus,
+            error: failureInfo.reason,
+          });
+        };
+        const cleanups = [
+          transport.onMessage((message) => {
+            if (!("id" in message)) return;
+            const method = requests.get(message.id);
+            if (!method) return;
+            requests.delete(message.id);
+            if ("error" in message) {
+              failure(
+                Object.assign(new Error(message.error.message), {
+                  name: "McpError",
+                  code: message.error.code,
+                }),
+              );
+              return;
+            }
+            if (!("result" in message)) return;
+            lastUnauthorizedStatus = null;
+            if (method === "initialize")
+              update({ state: "connected", toolCount: null, httpStatus: null, error: null });
+            const result = message.result;
+            if (
+              method === "tools/list" &&
+              result &&
+              typeof result === "object" &&
+              "tools" in result &&
+              Array.isArray(result.tools)
+            ) {
+              count += result.tools.length;
+              update({ state: "connected", toolCount: count, httpStatus: null, error: null });
+            }
+          }),
+          transport.onError(failure),
+          transport.onClose(() => {
+            if (failed) return;
+            if (!closing && requests.size > 0) {
+              failure(
+                Object.assign(new Error("MCP connection closed"), {
+                  name: "McpConnectionClosedError",
+                }),
+              );
+              return;
+            }
+            update({ state: "disconnected", toolCount: null, httpStatus: null, error: null });
+          }),
+        ];
+        const start = transport.start.bind(transport);
+        const send = transport.send.bind(transport);
+        const close = transport.close.bind(transport);
+        transport.start = async () => {
+          lastUnauthorizedStatus = null;
+          update({ state: "connecting", toolCount: null, httpStatus: null, error: null });
+          try {
+            await start();
+          } catch (error) {
+            failure(error);
+            throw error;
+          }
+        };
+        transport.send = async (message, sendOptions) => {
+          if (
+            "method" in message &&
+            "id" in message &&
+            (message.method === "initialize" || message.method === "tools/list")
+          ) {
+            requests.set(message.id, message.method);
+            const params = message.params;
+            if (
+              message.method === "tools/list" &&
+              (!params || typeof params !== "object" || !("cursor" in params))
+            )
+              count = 0;
+          }
+          try {
+            await send(message, sendOptions);
+          } catch (error) {
+            failure(error);
+            throw error;
+          }
+        };
+        transport.close = async () => {
+          closing = true;
+          try {
+            await close();
+          } finally {
+            for (const cleanup of cleanups) cleanup();
+          }
+        };
+        return transport;
+      };
+
+      await createToolSearchExtension()(nativeApi);
+      const factory: ExtensionFactory = createMcpExtension({
+        loadConfig: () => ({ servers: [], errors: [], autoEnableCodemode: false }),
+        createTransport,
+        logPath: join(options.agentDirectory, "mcp.log"),
+      });
+      await factory(nativeApi);
+    },
+  };
+}
+
+/** Stops a turn's readiness wait on cancellation; Pi still owns background connection cleanup. */
+async function waitForRegistration(pending: Promise<unknown>, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  if (!signal) {
+    await pending;
+    return;
+  }
+  let abort: (() => void) | undefined;
+  try {
+    await Promise.race([
+      pending,
+      new Promise<never>((_resolve, reject) => {
+        abort = () => reject(signal.reason ?? new Error("MCP 连接等待已取消。"));
+        signal.addEventListener("abort", abort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+}
+
+/** Uses stable app IDs as Pi server names; free-form display names remain searchable metadata. */
+function toPiConfig(server: McpServerDetail): McpServerConfig {
+  const common = {
+    enabled: server.enabled,
+    exposure: "deferred" as const,
+    description: server.name,
+    timeout: 120,
+  };
+  return server.transport === "stdio"
+    ? { ...common, command: server.command, args: [...server.args], env: { ...server.env } }
+    : { ...common, url: server.url, headers: { ...server.headers } };
+}
