@@ -24,7 +24,11 @@ import { listModelProviderModelCards } from "@/lib/api/model-providers";
 
 import { ImageModelForm } from "./image-model-form";
 import { ModelThinkingFields } from "./model-thinking-fields";
-import { ModelParameterFields, readModelParameterValues } from "./model-parameter-fields";
+import {
+  ModelParameterField,
+  ModelParameterFields,
+  readModelParameterValues,
+} from "./model-parameter-fields";
 import { VideoModelForm } from "./video-model-form";
 
 const fieldClassName =
@@ -89,6 +93,9 @@ function EndpointModelForm({
   const cannotSubmit =
     isSaving || !activeCatalog || (isChatModel && isPrefilling) || requiresApiKey;
   const thinkingModelId = modelId.trim();
+  const { reasoningSummary, ...generalParameters } =
+    metadata.catalog.modelType === "chat" ? metadata.catalog.customParameterSchema.properties : {};
+  const parameterValues = model?.parameters ?? {};
 
   useEffect(() => {
     setCatalogError(false);
@@ -188,6 +195,14 @@ function EndpointModelForm({
               disabled={isSaving}
               onLoadingChange={setIsPrefilling}
             />
+            {endpointType === "openai-response" && reasoningSummary ? (
+              <ModelParameterField
+                name="reasoningSummary"
+                property={reasoningSummary}
+                value={parameterValues["reasoningSummary"]}
+                disabled={isSaving || !activeCatalog}
+              />
+            ) : null}
             <label className="grid gap-1.5 text-sm">
               <span>{t("上下文长度（Token，可选）")}</span>
               <input
@@ -203,13 +218,11 @@ function EndpointModelForm({
                 {t("自动压缩需要模型上下文长度")}
               </span>
             </label>
-            {metadata.catalog.modelType === "chat" ? (
-              <ModelParameterFields
-                schema={metadata.catalog.customParameterSchema}
-                values={model?.parameters ?? {}}
-                disabled={isSaving || !activeCatalog}
-              />
-            ) : null}
+            <ModelParameterFields
+              properties={generalParameters}
+              values={parameterValues}
+              disabled={isSaving || !activeCatalog}
+            />
           </>
         ) : endpointType === "openai-videos" ? (
           <p className="text-xs text-muted-foreground">
