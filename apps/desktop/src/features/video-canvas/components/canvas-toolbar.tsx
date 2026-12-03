@@ -41,11 +41,11 @@ export function CanvasToolbar({
       aria-orientation="vertical"
       className="absolute top-1/2 left-4 z-10 flex -translate-y-1/2 flex-col gap-1 rounded-xl border bg-card/95 p-1.5 shadow-md backdrop-blur-sm"
     >
-      {actions.map(({ label, icon: Icon, disabled, onClick }, index) => (
+      {actions.map(({ label, icon: Icon, disabled, onClick }) => (
         <Button
           key={label}
           size="icon"
-          variant={index < 2 ? "secondary" : "ghost"}
+          variant="ghost"
           title={label}
           aria-label={label}
           disabled={disabled}
