@@ -281,8 +281,10 @@ function buildBackend(targetTriple) {
 
 /** @returns A promise resolved after a bundled Backend and its native binding are deployed. */
 async function deployBackend(targetTriple) {
+  const resourcesDirectory = dirname(backendResourceDirectory);
+  await mkdir(resourcesDirectory, { recursive: true });
   // Keep the staging directory on the resource volume so the final rename works across Windows drives.
-  const stagingRoot = await mkdtemp(join(dirname(backendResourceDirectory), ".meerkat-backend-"));
+  const stagingRoot = await mkdtemp(join(resourcesDirectory, ".meerkat-backend-"));
   const stagedBackend = join(stagingRoot, "backend");
   try {
     run("pnpm", [
@@ -300,7 +302,6 @@ async function deployBackend(targetTriple) {
     await bundleBackendDeployment(stagedBackend, targetTriple);
     await assertSafeBackendDeployment(stagedBackend, stagingRoot);
     await rm(backendResourceDirectory, { recursive: true, force: true });
-    await mkdir(dirname(backendResourceDirectory), { recursive: true });
     await rename(stagedBackend, backendResourceDirectory);
   } finally {
     await rm(stagingRoot, { recursive: true, force: true });
