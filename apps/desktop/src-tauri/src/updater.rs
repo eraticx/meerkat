@@ -1,58 +1,55 @@
 use std::time::Duration;
 
-use serde::Serialize;
-use tauri::{Manager, ResourceId, Runtime, Webview};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use semver::Version;
+use serde::Deserialize;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct UpdateMetadata {
-    rid: ResourceId,
-    current_version: String,
-    version: String,
-    date: Option<String>,
-    body: Option<String>,
-    raw_json: serde_json::Value,
+const LATEST_RELEASE_API: &str = "https://api.github.com/repos/eraticx/meerkat/releases/latest";
+const RELEASE_TAG_URL: &str = "https://github.com/eraticx/meerkat/releases/tag";
+
+#[derive(Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
 }
 
-/// Checks the packaged stable endpoint and registers any update for plugin-managed installation.
-///
-/// The optional timeout limits the endpoint request. Returns `None` when the installed version is
-/// current, or an error when the stable updater is unconfigured or the request fails.
+/// Returns the latest stable GitHub tag only when it is newer than the packaged app version.
+/// Unavailable releases, invalid tags and HTTP failures are reported as errors.
 #[tauri::command]
-pub(crate) async fn check_update<R: Runtime>(
-    webview: Webview<R>,
-    timeout: Option<u64>,
-) -> Result<Option<UpdateMetadata>, String> {
-    let mut builder = webview.updater_builder();
-    if let Some(timeout) = timeout {
-        builder = builder.timeout(Duration::from_millis(timeout));
-    }
+pub(crate) async fn check_update(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let release = fetch_latest_release()
+        .await
+        .map_err(|error| error.to_string())?;
+    let version = parse_release_tag(&release.tag_name).map_err(|error| error.to_string())?;
+    let is_newer =
+        version.pre.is_empty() && version.cmp_precedence(&app.package_info().version).is_gt();
 
-    let updater = builder
-        .build()
-        .map_err(|_| "稳定版更新尚未配置。".to_owned())?;
-    let Some(update) = updater.check().await.map_err(|error| error.to_string())? else {
-        return Ok(None);
-    };
-
-    Ok(Some(register_update(&webview, update)))
+    Ok(is_newer.then_some(release.tag_name))
 }
 
-fn register_update<R: Runtime>(webview: &Webview<R>, update: Update) -> UpdateMetadata {
-    let current_version = update.current_version.clone();
-    let version = update.version.clone();
-    let date = update.date.as_ref().map(ToString::to_string);
-    let body = update.body.clone();
-    let raw_json = update.raw_json.clone();
-    let rid = webview.resources_table().add(update);
+/// Opens a SemVer release tag for this repository in the system browser, never an arbitrary URL.
+/// Returns an error if the tag is invalid or the browser cannot be launched.
+#[tauri::command]
+pub(crate) fn open_update_release(tag: String) -> Result<(), String> {
+    parse_release_tag(&tag).map_err(|error| error.to_string())?;
+    open::that_detached(format!("{RELEASE_TAG_URL}/{tag}")).map_err(|error| error.to_string())
+}
 
-    UpdateMetadata {
-        rid,
-        current_version,
-        version,
-        date,
-        body,
-        raw_json,
-    }
+async fn fetch_latest_release() -> reqwest::Result<GitHubRelease> {
+    // Retain the previous updater's ring provider for native and cross-compiled packages.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .https_only(true)
+        .timeout(Duration::from_secs(10))
+        .user_agent("Meerkat")
+        .build()?
+        .get(LATEST_RELEASE_API)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await
+}
+
+fn parse_release_tag(tag: &str) -> Result<Version, semver::Error> {
+    Version::parse(tag.strip_prefix('v').unwrap_or(tag))
 }

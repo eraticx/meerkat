@@ -15,7 +15,7 @@
 
 ## 工具
 
-`todowrite` 必须提交 `groupId`、`expectedRevision`、`title`、组 `status` 和完整 `todos`。新建时前两项均为 null，后端生成业务标识；更新、暂停或恢复时两项均须提供，版本过期要求重新读取。
+`todowrite` 必须提交 `groupId`、`expectedRevision`、`title`、组 `status` 和完整 `todos`。新建时前两项均为 null 且 `title` 必填，后端生成业务标识；更新、暂停或恢复时两项均须提供，版本过期要求重新读取，`title` 传 null 沿用已有标题。
 
 `todoread` 接受 `groupId`、`cursor`。两项为 null 时返回摘要第一页；指定 groupId 且 cursor 为 null 时返回完整组；列表续页传返回的 nextCursor。两个工具沿用“管理任务”能力配置。
 

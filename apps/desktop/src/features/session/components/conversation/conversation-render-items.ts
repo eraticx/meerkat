@@ -118,6 +118,27 @@ export function prepareConversationRenderItems(
   const hasSeenCall = (key: string) => savedCalls.has(key) || seenCalls.has(key);
   let turnPlans = new Map<string, SessionPlan>();
   let turnPlanEntryId: string | null = null;
+  /** 记录一次成功保存的计划；同一计划多次保存只保留一张卡片，操作使用最新版本。 */
+  const registerTurnPlan = (details: unknown, entryId: string) => {
+    if (!details || typeof details !== "object" || !("plan" in details)) return;
+    const parsed = sessionPlanSchema.safeParse(details["plan"]);
+    if (!parsed.success) return;
+    turnPlanEntryId ??= entryId;
+    turnPlans.set(parsed.data.id, plansById.get(parsed.data.id) ?? parsed.data);
+  };
+  /** 脚本内嵌套的 write_plan 没有独立 toolResult，从子调用结果补收计划。 */
+  const collectNestedPlans = (tool: SessionToolView, entryId: string) => {
+    for (const child of tool.children ?? []) {
+      if (child.toolName === "write_plan" && child.isError !== true) {
+        const result = child.result;
+        registerTurnPlan(
+          result && typeof result === "object" && "details" in result ? result.details : undefined,
+          entryId,
+        );
+      }
+      collectNestedPlans(child, entryId);
+    }
+  };
   let run: ToolRunItem[] = [];
   let looseThinking: Extract<ConversationRenderItem, { kind: "message" }>[] = [];
   let sharedRun = false;
@@ -350,18 +371,11 @@ export function prepareConversationRenderItems(
           });
         }
         // 保存结果仅记录本轮关联，不打断工具分组；卡片操作使用计划的最新版本。
-        if (
-          message.toolName === "write_plan" &&
-          !message.isError &&
-          message.details &&
-          typeof message.details === "object" &&
-          "plan" in message.details
-        ) {
-          const parsed = sessionPlanSchema.safeParse(message.details["plan"]);
-          if (parsed.success) {
-            turnPlanEntryId ??= entryId;
-            turnPlans.set(parsed.data.id, plansById.get(parsed.data.id) ?? parsed.data);
-          }
+        if (message.toolName === "write_plan") {
+          if (!message.isError) registerTurnPlan(message.details, entryId);
+        } else {
+          const view = tools[callKey];
+          if (view) collectNestedPlans(displayTool(view), entryId);
         }
       } else if (message.role === "user" || (message.role === "custom" && message.display)) {
         flush();
