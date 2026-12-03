@@ -1,0 +1,283 @@
+import { z } from "zod";
+
+import { imageOperationSchema, type ImageOperation } from "./image-capabilities.js";
+import {
+  imageAspectRatioSchema,
+  imagePixelSizeSchema,
+  imagePixelSizesSchema,
+  imageQualitySchema,
+  imageResolutionSchema,
+  normalizeImagePixelSize,
+} from "./image-output.js";
+import { configuredModelIdSchema, modelEndpointTypeSchema } from "./model-providers.js";
+import { imageMediaTypeSchema } from "./attachments.js";
+import { compactUuidSchema } from "./uuid.js";
+import {
+  videoModelAspectRatioSchema,
+  videoModelPresetSchema,
+  videoResolutionSchema,
+} from "./video-models.js";
+
+/** 内容类型保持稳定，生成动作单独描述可执行操作。 */
+export const canvasNodeTypeSchema = z.enum(["text", "image", "video", "audio"]);
+export type CanvasNodeType = z.infer<typeof canvasNodeTypeSchema>;
+export const canvasActionSchema = z.enum(["optimize-prompt", "generate-image", "generate-video"]);
+export type CanvasAction = z.infer<typeof canvasActionSchema>;
+
+/** 画布选择使用配置身份；外部 modelId 只出现在目录和实际模型快照中。 */
+export const canvasModelSelectionSchema = z
+  .object({ providerId: compactUuidSchema, modelConfigId: configuredModelIdSchema })
+  .strict();
+export type CanvasModelSelection = z.infer<typeof canvasModelSelectionSchema>;
+
+/** 同一份配置生成的非敏感模型身份，可作为执行 metadata.model 保存。 */
+export const canvasModelSnapshotSchema = canvasModelSelectionSchema.extend({
+  modelId: z.string().min(1).max(200),
+  endpointType: modelEndpointTypeSchema,
+  providerName: z.string().min(1).max(100),
+  modelName: z.string().min(1).max(200),
+});
+export type CanvasModelSnapshot = z.infer<typeof canvasModelSnapshotSchema>;
+
+/** 标签只绑定稳定引用 ID；普通文字中的 @ 不参与关系解析。 */
+export const canvasPromptSchema = z
+  .object({
+    segments: z
+      .array(
+        z.discriminatedUnion("type", [
+          z.object({ type: z.literal("text"), text: z.string().max(32_000) }).strict(),
+          z.object({ type: z.literal("reference"), referenceId: compactUuidSchema }).strict(),
+        ]),
+      )
+      .max(1_000),
+  })
+  .strict()
+  .refine(
+    (prompt) =>
+      prompt.segments.reduce(
+        (size, part) => size + (part.type === "text" ? part.text.length : 64),
+        0,
+      ) <= 32_000,
+    "提示词总长度超过上限。",
+  );
+export type CanvasPrompt = z.infer<typeof canvasPromptSchema>;
+
+/** 画布保存尺寸预设和可选清晰度，兼容旧草稿中的未完成像素尺寸。 */
+export const canvasImageParametersSchema = z
+  .object({
+    aspectRatio: imageAspectRatioSchema.optional(),
+    resolution: imageResolutionSchema.optional(),
+    customSize: z.string().max(32).optional(),
+    quality: imageQualitySchema.optional(),
+  })
+  .strict();
+export type CanvasImageParameters = z.infer<typeof canvasImageParametersSchema>;
+
+/**
+ * 从当前模型的列表解析所选尺寸，兼容旧草稿的像素格式与比例设置。
+ * @param parameters 节点草稿的输出参数，省略尺寸时优先匹配旧比例，再取首项。
+ * @param model 当前模型公布的输出规格，未选模型时可省略。
+ * @returns 规范化尺寸或阻塞提示。两者均为 null 时使用原预设。
+ */
+export function resolveCanvasImageSize(
+  parameters: CanvasImageParameters,
+  model: CanvasImageModel["parameters"] | undefined,
+): { size: string | null; issue: null } | { size: null; issue: string } {
+  const { customSize, aspectRatio } = parameters;
+  const sizes = model?.sizes;
+  if (!customSize?.trim()) {
+    const legacySize = aspectRatio && model?.legacySizesByAspectRatio?.[aspectRatio];
+    if (legacySize && sizes?.includes(legacySize)) return { size: legacySize, issue: null };
+    return { size: sizes?.[0] ?? null, issue: null };
+  }
+  const size = normalizeImagePixelSize(customSize);
+  if (size && sizes?.includes(size)) return { size, issue: null };
+  return {
+    size: null,
+    issue: sizes?.length
+      ? "所选像素尺寸已失效，请重新选择。"
+      : "请清除原像素尺寸，再选择比例或分辨率。",
+  };
+}
+
+/** 文本优化暂用模型已配置的参数；不开放未经适配的节点级覆写。 */
+export const canvasPromptParametersSchema = z.object({}).strict();
+export type CanvasPromptParameters = z.infer<typeof canvasPromptParametersSchema>;
+
+/** 草稿允许暂时不选模型。 */
+const draftModelSchema = z
+  .object({
+    providerId: compactUuidSchema.nullable(),
+    modelConfigId: configuredModelIdSchema.nullable(),
+  })
+  .strict();
+export const canvasImageGenerationSchema = z
+  .object({
+    prompt: canvasPromptSchema,
+    actions: z
+      .object({
+        "optimize-prompt": z
+          .object({ model: draftModelSchema, parameters: canvasPromptParametersSchema })
+          .strict(),
+        "generate-image": z
+          .object({
+            model: draftModelSchema,
+            // 兼容已有草稿。解析后只保留模型与参数，实际操作由输入图决定。
+            operation: imageOperationSchema.nullable().optional(),
+            parameters: canvasImageParametersSchema,
+          })
+          .strict()
+          .transform(({ model, parameters }) => ({ model, parameters })),
+      })
+      .strict(),
+  })
+  .strict();
+export type CanvasImageGeneration = z.infer<typeof canvasImageGenerationSchema>;
+
+/** 输入上限区分本地已实现限制与尚未核实的提供商限制。 */
+export const canvasImageModelSchema = canvasModelSnapshotSchema.extend({
+  action: z.literal("generate-image"),
+  operations: z.array(imageOperationSchema).min(1),
+  parameters: z
+    .object({
+      aspectRatios: z.array(imageAspectRatioSchema),
+      resolutions: z.array(imageResolutionSchema),
+      /** 模型支持的渲染清晰度，与像素尺寸独立。 */
+      qualities: z.array(imageQualitySchema).optional(),
+      /** 画布采用的尺寸列表，来自模型内置规格或手动覆盖。 */
+      sizes: imagePixelSizesSchema.optional(),
+      /** 继承尺寸列表时，用原比例对应的像素尺寸还原旧草稿。 */
+      legacySizesByAspectRatio: z
+        .partialRecord(imageAspectRatioSchema, imagePixelSizeSchema)
+        .optional(),
+      defaults: canvasImageParametersSchema,
+      defaultSource: z.enum(["adapter", "provider"]),
+    })
+    .strict(),
+  limits: z
+    .object({
+      maxInputImages: z.literal(1),
+      maxInputBytes: z.number().int().positive(),
+      /** 本次所有可发布图片合计的字节预算。 */
+      maxOutputBytes: z.number().int().positive(),
+      requestedCount: z.literal(1),
+      maxReturnedImages: z.literal(4),
+      maxPromptCharacters: z.number().int().positive().nullable(),
+      mediaTypes: z.array(imageMediaTypeSchema),
+      squareInputOnly: z.boolean(),
+      inputBytesExclusive: z.boolean(),
+      providerConstraintsVerified: z.boolean(),
+    })
+    .strict(),
+});
+export type CanvasImageModel = z.infer<typeof canvasImageModelSchema>;
+
+/** 图片操作解析成功时给出实际操作，失败时给出阻塞提示。 */
+export type ResolvedCanvasImageOperation =
+  { operation: ImageOperation; issue: null } | { operation: null; issue: string };
+
+/**
+ * 按显式输入图和模型能力选择适配器操作。带图时将提示词与图片交给图片模型处理。
+ * @param inputImageCount 显式输入图数量，节点主图单独管理。
+ * @param model 所选模型公布的有效操作和输入限制。
+ * @returns 可执行的图片操作或一项阻塞提示。仅支持参考生成的模型仍可处理带图请求。
+ */
+export function resolveCanvasImageOperation(
+  inputImageCount: number,
+  model: Pick<CanvasImageModel, "operations" | "limits">,
+): ResolvedCanvasImageOperation {
+  const { operations, limits } = model;
+  if (inputImageCount > limits.maxInputImages)
+    return { operation: null, issue: "每次仅支持一张输入图。请在「输入图」中保留一项引用。" };
+
+  if (inputImageCount === 0)
+    return operations.includes("text-to-image")
+      ? { operation: "text-to-image", issue: null }
+      : { operation: null, issue: "当前模型需要一张输入图。请添加引用或选择支持文生图的模型。" };
+
+  if (operations.includes("image-edit")) return { operation: "image-edit", issue: null };
+  if (operations.includes("image-to-image")) return { operation: "image-to-image", issue: null };
+  return { operation: null, issue: "当前模型仅支持文生图。请更换模型或移除输入图。" };
+}
+
+/** 视频草稿保存提示词、时长、分辨率和文生画幅。首帧通过画布引用保存。 */
+export const canvasVideoGenerationSchema = z
+  .object({
+    prompt: z.string().max(32_000),
+    actions: z
+      .object({
+        "generate-video": z
+          .object({
+            model: draftModelSchema,
+            parameters: z
+              .object({
+                durationSeconds: z.int().positive().optional(),
+                aspectRatio: videoModelAspectRatioSchema.optional(),
+                resolution: videoResolutionSchema.optional(),
+              })
+              .strict(),
+          })
+          .strict(),
+      })
+      .strict(),
+  })
+  .strict();
+export type CanvasVideoGeneration = z.infer<typeof canvasVideoGenerationSchema>;
+
+/** 画布视频目录沿用设置的模型规格并附上稳定配置身份。 */
+export const canvasVideoModelSchema = canvasModelSnapshotSchema
+  .extend({
+    action: z.literal("generate-video"),
+    specification: videoModelPresetSchema,
+  })
+  .strict();
+export type CanvasVideoModel = z.infer<typeof canvasVideoModelSchema>;
+
+/** 文本目录只声明文字输入，引用图片不会发给文本模型。 */
+export const canvasPromptModelSchema = canvasModelSnapshotSchema.extend({
+  action: z.literal("optimize-prompt"),
+  parameters: z.object({ defaults: canvasPromptParametersSchema }).strict(),
+  input: z.tuple([z.literal("text")]),
+});
+export type CanvasPromptModel = z.infer<typeof canvasPromptModelSchema>;
+export const listCanvasModelsResponseSchema = z
+  .object({
+    imageModels: z.array(canvasImageModelSchema),
+    videoModels: z.array(canvasVideoModelSchema),
+    promptModels: z.array(canvasPromptModelSchema),
+  })
+  .strict();
+export type ListCanvasModelsResponse = z.infer<typeof listCanvasModelsResponseSchema>;
+
+/** 调用结论独立于候选；失败或未知可以同时带有已读取的部分产物。 */
+export const canvasCallConclusionSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("completed"), resultCode: z.null(), message: z.null() }).strict(),
+  z
+    .object({
+      status: z.literal("failed"),
+      resultCode: z.enum([
+        "UPSTREAM_REJECTED",
+        "INVALID_OUTPUT",
+        "NO_OUTPUT",
+        "DOWNLOAD_FAILED",
+        "REFERENCE_MISMATCH",
+      ]),
+      message: z.string().max(300),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal("unknown"),
+      resultCode: z.literal("OUTCOME_UNKNOWN"),
+      message: z.string().max(300),
+    })
+    .strict(),
+  z
+    .object({
+      status: z.literal("cancelled"),
+      resultCode: z.literal("CANCELLED"),
+      message: z.string().max(300),
+    })
+    .strict(),
+]);
+export type CanvasCallConclusion = z.infer<typeof canvasCallConclusionSchema>;

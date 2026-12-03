@@ -1,0 +1,48 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "concurrency": "12",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "dev": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "persistent": true
+    },
+    "@meerkat/backend#dev": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["NODE_EXTRA_CA_CERTS"]
+    },
+    "tauri:dev": {
+      "cache": false,
+      "persistent": true,
+      "with": [
+        "@meerkat/agent-tools#dev",
+        "@meerkat/backend#dev",
+        "@meerkat/desktop#dev",
+        "@meerkat/local-client#dev",
+        "@meerkat/mcp-client#dev",
+        "@meerkat/model-providers#dev",
+        "@meerkat/network#dev",
+        "@meerkat/protocol#dev",
+        "@meerkat/testkit#dev",
+        "@meerkat/tool-execution#dev"
+      ]
+    },
+    "lint": {
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    }
+  }
+}

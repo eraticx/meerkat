@@ -1,0 +1,139 @@
+# 桌面发行
+
+## 支持目标
+
+分别生成三个目标安装包，不生成 macOS Universal 包：
+
+| 系统    | 架构          | Tauri target triple      | 安装包 |
+| ------- | ------------- | ------------------------ | ------ |
+| macOS   | Apple Silicon | `aarch64-apple-darwin`   | `.dmg` |
+| macOS   | Intel         | `x86_64-apple-darwin`    | `.dmg` |
+| Windows | x64           | `x86_64-pc-windows-msvc` | `.exe` |
+
+macOS ARM64 安装包在 Apple Silicon Mac 上原生生成；macOS x64 安装包既可在 Intel Mac 上原生生成，也可在 Apple Silicon Mac 上交叉生成，后者需要 Rosetta 2 校验随包运行时。Windows x64 安装包既可在 Windows x64 上原生生成，也可在 macOS ARM64/x64 上交叉生成。交叉打包使用与随包 Node.js ABI 匹配的目标架构 SQLite 预编译模块；其他跨系统或跨架构组合不支持。
+
+## 版本管理
+
+产品版本遵循 [Semantic Versioning](https://semver.org/)，并以仓库根目录 `package.json` 的 `version` 为唯一来源。Tauri 在打包时读取该值，Vite 也会在构建桌面前端时将它注入聊天和设置侧栏的版本标签。
+
+准备新版本时，在干净的发布分支上执行：
+
+```bash
+pnpm version 0.1.0 --no-git-tag-version
+```
+
+将 `0.1.0` 替换为目标版本。该命令只更新版本文件，不自动提交或创建 Git tag。不要单独修改 `tauri.conf.json` 或 UI 中的版本号。
+
+## 发版流程
+
+1. 根据变更影响选择下一个 SemVer 版本，并用上述命令更新版本号。
+2. 执行 `pnpm install --frozen-lockfile` 和 `pnpm check`，确认将要发布的提交通过完整检查。
+3. 提交版本变更，创建与产品版本一致的 annotated tag，例如：
+
+   ```bash
+   git commit -am "release: v0.1.0"
+   git tag -a v0.1.0 -m "Meerkat v0.1.0"
+   git push origin main v0.1.0
+   ```
+
+4. 检出同一个 tag，在 Apple Silicon Mac 上生成 macOS ARM64 和 x64 安装包，或在 Intel Mac 上原生生成 x64 安装包；Windows x64 可在原生 Windows 或已配置交叉工具链的 Mac 上生成。
+5. 在目标系统安装并启动产物，确认设置侧栏版本、基础启动和 Backend 连接正常；Mac 上成功生成 Windows 安装包不代表已经验证 Windows 运行。
+6. 创建同名 Release，附上三个安装包、变更说明和 SHA-256 校验值。当前产物未签名，只应作为内部测试版本分发。
+
+## GitHub Actions 自动发版
+
+仓库通过 `.github/workflows/release.yml` 自动完成多平台原生构建与发版：
+
+- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）、`macos-15-intel`（Intel）和 `windows-latest`（x64）三个原生 Runner 上并行构建 `.dmg` 与 NSIS `.exe` 安装包，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。在 GitHub 页面核对产物与说明后点击 Publish 即可公开。
+- **手动试跑**：在 GitHub Actions 页面的 **Release Desktop** 工作流中点击 **Run workflow**（`workflow_dispatch`），会完整执行校验与三平台构建，并将安装包上传为 Workflow Artifacts 供下载验证，不会创建 GitHub Release。
+
+## 构建前提
+
+- Node.js 24.x（`>=24 <25`）；安装包内嵌的运行时固定为 `24.18.1`。
+- pnpm `11.10.0` 或兼容的 11.x 版本。
+- Rust stable，最低版本沿用根目录 README 的要求。
+- macOS 安装 Xcode Command Line Tools。
+- Windows 原生构建安装 Visual Studio 2022 Build Tools 的 Desktop development with C++ 工作负载。
+
+先安装锁定依赖并执行仓库检查：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm check
+```
+
+## 构建命令
+
+macOS ARM64 命令在 Apple Silicon Mac 上执行，macOS x64 命令可在 Intel Mac 或已配置 Rosetta 2 的 Apple Silicon Mac 上执行；Windows 命令可在 Windows x64 或 Mac 上执行：
+
+```bash
+pnpm tauri:build:macos:arm64
+pnpm tauri:build:macos:x64
+pnpm tauri:build:windows:x64
+```
+
+发行准备阶段会完成以下工作：
+
+1. 编译 Backend 及其 workspace 依赖。
+2. 原生构建重建 `better-sqlite3`；交叉构建跳过宿主架构重建，下载并校验 `better-sqlite3 12.11.1` 的 Node ABI 137、目标平台 x64 预编译模块，依赖版本不一致时终止。
+3. 生成只包含生产依赖且不依赖符号链接的 Backend 部署目录，避免 Tauri 复制资源时丢失 pnpm 包入口。
+4. 合并 Backend JavaScript，保留 SQLite 原生模块、ripgrep 和图片处理所需的 Photon WASM；WASM 与 `dist/main.js` 放在同一目录，通过 ESM 兼容的 `__dirname` 读取。交叉构建从目标平台的 `@vscode/ripgrep-darwin-x64` 或 `@vscode/ripgrep-win32-x64 1.18.0` npm 发布包提取二进制并补充许可证。移除内部源码、Turbo 日志和 pnpm 构建元数据，并拒绝包含构建机路径、敏感文件或凭证特征的资源目录。
+5. 下载并校验固定版本的官方 Node.js 运行时。
+6. 原生构建使用随包 Node.js 实际加载 SQLite 原生模块；Apple Silicon 交叉生成 macOS x64 时，先校验 SQLite 和 ripgrep 的 x64 Mach-O 文件头，再通过 Rosetta 2 执行随包 Node.js 和 Backend 启停校验。Windows 交叉构建校验固定版本与摘要、资源完整性，以及 Node、SQLite 和 ripgrep 的 Windows PE x64 文件头；跳过 Backend 启动校验并提示“未验证 Windows 运行”。
+7. 由 Tauri 打包 Node sidecar、Backend 资源和桌面前端。
+
+macOS 命令会设置 `CI=true`，让 Tauri 跳过依赖 Finder 自动化权限的 DMG 窗口美化步骤。安装镜像仍包含应用和 Applications 链接，但不固定 Finder 窗口与图标位置。
+
+产物位于 `apps/desktop/src-tauri/target/<target-triple>/release/bundle/`。未显式传入 target 时，Tauri 可能使用不带 triple 的 `target/release/bundle/` 目录。
+
+## Apple Silicon 交叉打包 macOS x64
+
+先配置 x64 Rust target 和 Rosetta 2；打包脚本不会自动安装它们：
+
+```bash
+rustup target add x86_64-apple-darwin
+# 尚未安装 Rosetta 2 时执行
+softwareupdate --install-rosetta --agree-to-license
+```
+
+继续使用 `pnpm tauri:build:macos:x64`。发行环境检查会提前确认 Rosetta 2 可运行 x64 程序；资源准备阶段下载固定版本的 macOS x64 Node.js、SQLite 和 ripgrep，并在 Rosetta 下执行 Backend 启停校验。Intel Mac 上执行该命令仍使用原生构建流程。
+
+## Mac 交叉打包 Windows
+
+先手动配置工具；打包脚本不会自动安装它们：
+
+```bash
+brew install llvm lld nsis
+rustup target add x86_64-pc-windows-msvc
+cargo install --locked cargo-xwin
+export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
+```
+
+Homebrew 将 LLD 作为独立的 `lld` 包提供，`lld-link` 需要单独安装，不能仅安装 `llvm`。将 LLVM 和 LLD 的 PATH 配置加入自己的 shell 配置后，后续终端也可使用。入口检查 Windows Rust target、cargo-xwin、`clang-cl`、`lld-link`、`llvm-rc` 和 `makensis`；工具缺失时提前终止并给出配置指引。
+
+继续使用原命令，无需手动指定 runner：
+
+```bash
+pnpm tauri:build:windows:x64
+```
+
+macOS 自动使用 `cargo-xwin` 编译 Rust 桌面程序，并由 NSIS 生成安装包；Windows x64 继续使用原生工具链。首次交叉构建需要联网，由 cargo-xwin 下载 Windows SDK/CRT，发行准备脚本下载固定版本的 Node、SQLite 和 ripgrep。SDK 默认缓存于 `apps/desktop/src-tauri/target/xwin-cache/`，可通过已有的 `XWIN_CACHE_DIR` 配置覆盖；发行资源缓存于 `apps/desktop/src-tauri/target/release-cache/`。
+
+Windows 安装包位于 `apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。交叉打包不使用 Wine，也不启动 Windows Backend；固定摘要、ABI 元数据和文件头校验不能替代真实 Windows 上的启动与安装验证。
+
+更新随包 Node.js、SQLite 或 ripgrep 版本时，应同步核对 ABI、预编译文件和脚本中固定的 SHA-256；不要仅改版本号。
+
+## 运行时边界
+
+正式应用只允许一个桌面实例。Tauri 启动内置 Node.js 和 Backend，Backend 固定监听 `127.0.0.1:16769` 并使用临时会话令牌，在就绪后才挂载业务界面；端口被占用时启动失败。前端直接加载打包资源，不启动 Vite 开发服务器。普通 API 使用 Bearer Token；图片读取使用同一临时令牌的查询参数。应用退出时先请求 Backend 关闭，超时后再终止进程。
+
+正式数据仍保存在 `~/.meerkat`，不写入应用安装目录或仓库。开发和本地打包测试继续使用 `~/.meerkat-dev`。
+
+## 未签名安装包
+
+当前没有 Apple Developer 或 Windows 代码签名证书，产物只适合内部测试分发：
+
+- macOS 会阻止首次打开。接收者需要在系统“隐私与安全性”中确认“仍要打开”。
+- Windows 会显示未知发布者，并可能触发 SmartScreen；接收者需要确认仍要运行。
+
+面向公众发布前，应分别补充 Apple Developer ID 签名与公证，以及 Windows Authenticode 代码签名。

@@ -1,0 +1,47 @@
+{
+  "name": "meerkat",
+  "version": "0.1.2",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/eraticx/meerkat.git"
+  },
+  "homepage": "https://github.com/eraticx/meerkat#readme",
+  "bugs": {
+    "url": "https://github.com/eraticx/meerkat/issues"
+  },
+  "type": "module",
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=24 <25",
+    "pnpm": ">=11.10.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm build",
+    "dev": "turbo run dev",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "tauri:build:macos:arm64": "CI=true pnpm --filter @meerkat/desktop tauri:build --target aarch64-apple-darwin --bundles dmg",
+    "tauri:build:macos:x64": "CI=true pnpm --filter @meerkat/desktop tauri:build --target x86_64-apple-darwin --bundles dmg",
+    "tauri:build:windows:x64": "pnpm --filter @meerkat/desktop tauri:build:windows:x64",
+    "tauri:build:dev": "pnpm --filter @meerkat/desktop tauri:build:dev",
+    "tauri:dev": "node mock/start.mjs",
+    "tauri:dev:mock": "node mock/start.mjs",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck"
+  },
+  "devDependencies": {
+    "@meerkat/eslint-config": "workspace:*",
+    "@meerkat/typescript-config": "workspace:*",
+    "eslint": "catalog:",
+    "eslint-import-resolver-typescript": "catalog:",
+    "eslint-plugin-boundaries": "catalog:",
+    "prettier": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

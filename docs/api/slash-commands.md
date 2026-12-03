@@ -1,0 +1,45 @@
+# 斜杠目录与渐进能力
+
+## 目录接口
+
+```text
+GET /api/slash-commands?projectId=<projectId>&worktreePath=<encoded-absolute-path>
+```
+
+`projectId` 可省略。指定 `worktreePath` 时必须同时指定项目，Backend 验证其属于同一仓库并从该工作树发现本地 Skill；省略时使用项目目录。响应合并以下声明：
+
+- 内部操作 `/new`、`/compact` 和 `/plan`；
+- 已启用 MCP 服务的名称与传输类型；
+- 全局及项目 Skill，项目同名 Skill 优先。
+
+目录不启动 MCP 连接，也不返回环境变量、Header、工具 Schema 或 Skill 正文。它是 composer 的展示数据，不是持久化命令队列。Session prompt 契约只接收 `message` 和 `attachmentIds`，不保存自研 `slashCommand` 投影。
+
+`/new` 对应创建 Pi Session；`/compact` 对应 Session compact API。Pi 原生 Skill 命令由其 ResourceLoader 展开。MCP 工具通过下面的渐进发现流程启用。
+
+`/plan` 对应计划模式，不更改工具权限；`/plan <需求>` 进入该模式并开始调查。计划内容通过普通聊天回复输出，讨论结束后可切回普通模式实施，详见[计划模式](planning.md)。
+
+## 渐进能力工具
+
+每个 Host 创建时预注册：
+
+- `list_capabilities`：返回允许模型调用的 Skill 和已启用 MCP 的轻量目录；
+- `read_skill`：按字符偏移读取 Skill，返回引用资源的基准目录，续页必须携带内容指纹；
+- `tool_search`：由 Pi 原生扩展注册，按名称、描述、参数和 namespace 搜索并加载 MCP 工具。
+
+`/mcp:<name>` 在模型运行前通过 Pi 公共注册接口准备所选服务；自动审批模式先确认连接。MCP 工具使用 `deferred` exposure，初始不向模型声明完整 Schema，匹配工具从同次请求的下一次内部模型调用起可用。普通工具搜索首次发现服务也可在同次请求中完成。Pi 负责工具可见性与分支记录，连接在其运行时关闭时释放；不再使用 `search_mcp_tools`、`activate_mcp_tools` 或请求结束后统一重置工具集合。
+
+## Skill 发现
+
+全局 Skill 位于当前环境数据目录的 `skills/<name>/SKILL.md` 或用户共享的 `~/.agents/skills/<name>/SKILL.md`，项目 Skill 位于 `<project>/.agents/skills/<name>/SKILL.md`。项目定义优先于共享和环境定义。文件必须具有合法 Frontmatter、与目录一致的名称，并保持在对应 Skill 根目录内；越界符号链接、无效文件和不可读文件会被忽略。
+
+Session 初始上下文只包含允许模型调用的 Skill 名称和描述。正文仅在模型调用 `read_skill` 或用户输入 `/skill:<name>` 时加载；Skill 引用的 `references/`、`scripts/` 和 `assets/` 继续通过普通工具按需访问。设置 `disable-model-invocation: true` 的 Skill 不进入模型目录，也不能通过 `read_skill` 加载，但仍保留在斜杠菜单中供用户显式调用。
+
+## 错误
+
+| 状态  | 错误码                  | 含义                   |
+| ----- | ----------------------- | ---------------------- |
+| `400` | `INVALID_REQUEST`       | 项目范围或目录请求无效 |
+| `404` | `PROJECT_NOT_FOUND`     | 项目不存在             |
+| `404` | `MCP_SERVER_NOT_FOUND`  | MCP 不存在或未启用     |
+| `404` | `SKILL_NOT_FOUND`       | Skill 不存在或格式无效 |
+| `502` | `MCP_CONNECTION_FAILED` | MCP 连接或发现失败     |

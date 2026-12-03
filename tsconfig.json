@@ -1,0 +1,4 @@
+{
+  "extends": "@meerkat/typescript-config/base.json",
+  "files": []
+}

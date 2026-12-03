@@ -1,0 +1,45 @@
+{
+  "name": "@meerkat/backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "db:generate": "drizzle-kit generate --config drizzle.config.ts",
+    "dev": "node --watch --import tsx src/dev.ts",
+    "lint": "eslint src",
+    "test": "vitest run --config ../../packages/vitest-config/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.5.2",
+    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@meerkat/agent-tools": "workspace:*",
+    "@meerkat/mcp-client": "workspace:*",
+    "@meerkat/model-providers": "workspace:*",
+    "@meerkat/network": "workspace:*",
+    "@meerkat/protocol": "workspace:*",
+    "@meerkat/tool-execution": "workspace:*",
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/context-async-hooks": "2.12.0",
+    "@opentelemetry/core": "2.12.0",
+    "@opentelemetry/resources": "2.12.0",
+    "@opentelemetry/sdk-trace": "2.12.0",
+    "@vscode/ripgrep": "1.18.0",
+    "better-sqlite3": "catalog:",
+    "drizzle-orm": "catalog:",
+    "zod": "catalog:",
+    "yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@meerkat/testkit": "workspace:*",
+    "@meerkat/typescript-config": "workspace:*",
+    "@types/better-sqlite3": "catalog:",
+    "@types/node": "catalog:",
+    "drizzle-kit": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

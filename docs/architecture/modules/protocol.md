@@ -1,0 +1,21 @@
+# Protocol
+
+`@meerkat/protocol` 是 Desktop 与 Backend 的唯一公共契约，运行时使用 Zod 校验 JSON。
+
+## Pi wire
+
+`pi-wire.ts` 为锁定的 Pi `1.5.2` 维护 JSON-safe schema：Session Header/Entry/Tree、Message/content/Usage、`JsonAgentSessionEvent` 与 RPC Extension UI。
+
+ToolCall 保留可选 `argumentsError`，表示模型参数未形成有效 JSON 对象；Usage 保留可选 `cost.totalFromProvider`，表示总费用由提供商实际报告，缺失时仍按目录估算处理。
+
+公开事件包含 `agent_settled.aborted` 和可选的 `tool_execution_end.durationMs`；Assistant 与 ToolResult Message 也保留可选 `durationMs`，旧消息可以不带该字段。Host 在停止决定与工具终结持久化完成后发布最终取消状态。
+
+Pi 包入口不导出 `toJsonEvent()`，Backend 的唯一 serializer 逐字段复现该版本 JSON/RPC 转换。Protocol 不重命名 token 字段，也不添加 event ID、revision 或 Session ID。
+
+## 产品契约
+
+产品字段限于 Session 与 Project/Agent/permission/sort order 的关联、附件元数据、HTTP 错误、transport snapshot 和 OpenTelemetry Trace。它们不写入 Pi Message/Event。
+
+`project-changes.ts` 定义回复文件变更的 `custom.response.file_operations` v1 Custom Entry。操作来源接受 `edit/write/bash`，文件类型独立表达新增、修改或删除；可选 `diffUnavailableReason` 区分二进制、文件过大、读取失败和命令快照预算耗尽，可选 `captureTruncated` 标识文件发现达到上限，可选 `lineCountsIncomplete` 标识汇总只包含已知文本行数，即使部分文件或操作不再展示也保留该提示。文件级未知行数保留 `null`。新增字段均可省略，已有 v1 `edit/write` 历史继续可读；记录上限、归属与呈现规则见 [agent-tools](agent-tools.md#回复文件变更记录) 和 [Desktop](desktop.md)。
+
+Pi 依赖只作为 Protocol 的 devDependency，用于类型一致性检查；Desktop 运行时不加载 `pi-coding-agent`。

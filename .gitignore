@@ -1,0 +1,14 @@
+.DS_Store
+.omo
+
+.env
+.env.*
+!.env.example
+.pnpm-store/
+.turbo/
+coverage/
+dist/
+node_modules/
+target/
+apps/desktop/src-tauri/binaries/
+apps/desktop/src-tauri/resources/backend/

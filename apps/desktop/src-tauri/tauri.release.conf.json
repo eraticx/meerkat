@@ -1,0 +1,17 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "build": {
+    "beforeBuildCommand": "pnpm release:check && pnpm --dir ../.. --filter @meerkat/desktop... build && pnpm release:prepare"
+  },
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine"
+      }
+    },
+    "externalBin": ["binaries/node"],
+    "resources": {
+      "resources/backend/": "backend/"
+    }
+  }
+}

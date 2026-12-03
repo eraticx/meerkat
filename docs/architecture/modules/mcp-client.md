@@ -1,0 +1,19 @@
+# MCP Client
+
+会话 MCP 使用 Pi `1.5.2` 的 `createMcpExtension()` 与 `createToolSearchExtension()`。Backend 的 `src/mcp/pi-extension.ts` 负责把应用配置、权限和 工具执行登记 接到 Pi 公共扩展 API；Pi 负责协议通信、动态工具注册、资源工具、连接恢复和关闭。不导入 Pi 私有模块，不修改私有 registry 或 `agent.state.tools`。
+
+服务配置继续保存在当前 Meerkat 环境的 `meerkat.json`，不读取用户或项目的 `mcp.json`。应用服务 ID 作为 Pi 服务名，显示名称进入 namespace 别名与描述，已有包含空格或中文的显示名称无需改名。工具默认使用 `deferred` exposure，通过原生 `tool_search` 搜索并加载；首次发现的工具可从同次请求的下一次模型调用起使用，Pi 按分支记录已加载工具，不在每次请求结束时统一重置；SDK 重建时，桥接从 Pi 的公开 transcript helper 读取活动分支工具声明，并在对应原生工具完成注册后恢复可见性。
+
+完全访问模式在会话启动时后台连接已启用服务。自动审批模式在首次搜索或显式 `/mcp:<name>` 使用时确认连接，再交由 Pi 注册和连接；自动审批模式下显式选择服务时只准备所选服务。MCP 工具调用仍经过 Agent 可见性、Session 权限、进程内审批和 工具执行登记。停用或删除的应用服务不能继续调用；配置变化在 Host idle 后重建运行时。停止请求会中断当前连接等待，Pi 在运行时关闭时清理背景连接。
+
+会话连接由 Pi 按运行时持有，不跨 Session 共享，也不使用原有十分钟空闲关闭策略。设置页汇总已加载 Pi 运行时的非敏感连接状态；HTTP、STDIO 凭证只在 Backend 内使用。OAuth 凭证和 MCP 日志保存在当前环境的 `pi/` 目录，服务发送的日志正文替换为固定提示，不记录原始内容。原生 `/mcp` 状态、登录和重连命令通过已有 Extension UI bridge 使用；TUI 专用管理界面不在 Desktop 中渲染。
+
+`@meerkat/mcp-client` 使用 `@earendil-works/pi-mcp` 提供应用的 transport 工厂与设置页连接诊断。STDIO 只继承安全环境白名单及显式配置；环境变量和 Header 保持字面值，不执行 `!command`。官方 MCP SDK 仅用于其安全环境白名单函数，不承担通信。诊断连接仍由 Backend 按配置指纹复用，并在空闲十分钟后关闭；Pi 客户端负责验证和遍历完整工具目录。
+
+会话结果使用 Pi MCP 的原生转换：文本截断、图片、资源链接、结构化结果和 `isError` 保持 Pi 语义。业务错误以错误结果返回，保留服务提供的可读正文和详情；连接、协议失败与取消仍通过原生执行失败传播，不自动重试工具副作用。原生 `structuredContent` 是完整 MCP `CallToolResult`（沿用 Pi 对顶层 `_meta` 的省略），工具的输出 schema 描述该结果 envelope，其中的 `structuredContent` 属性对应上游业务 schema。
+
+Meerkat 在 Pi hooks 完成后，将有效结构化结果的独立副本保存在 `details.meerkatMcpResult = { version: 1, result: ... }`，保留同级 `server`、`tool`、`fullOutputPath` 等原生元数据。副本随最终正文进入附件捕获，再以完整 Pi Entry 保存到 SQLite；根结果使用原生 ToolResult，子结果使用不进入模型上下文的 Custom Entry。Pi ToolResultMessage 没有顶层 `structuredContent`，历史读取使用 details 中的副本。缺失结果不制造字段，显式 null、数组和标量保持原值；已丢失的历史结果无法追溯重建。
+
+图片的持久化副本使用附件引用，图片资源的 `blob` 替换为引用时保留 URI 和其他元数据；正常追加和分叉通过已有附件清单恢复所有权。实时程序返回继续符合原生输出 schema，模型可见文本继续遵守 Pi 的截断规则，完整业务结果不进入 Trace 或运行日志。未知副作用不在重启后自动重放。
+
+保留的诊断客户端透传上游输出 schema 和四个布尔 annotations 提示。其程序结果是上游业务 `structuredContent` 本身，区别于会话原生 MCP envelope；缺失值和显式 null 分别保留。无可读正文时使用结构化值生成正文，无正文和结构化值的错误提供简短兜底。诊断 binding 重连时同时核对输入/输出 schema 和 annotations，避免复用变化后的工具定义。annotations 是未验证提示，不直接影响审批。
