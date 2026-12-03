@@ -19,6 +19,7 @@ import { streamWithConnectionDiagnostics } from "./connection-errors.js";
 import {
   anthropicParameterSchema,
   openAICompatibleParameterSchema,
+  openAIResponseParameterSchema,
   resolveParameterValues,
 } from "./parameter-schema.js";
 import {
@@ -84,7 +85,9 @@ export function listChatModelCards(type: ChatModelProviderType): readonly Provid
  * @returns The trusted JSON Schema subset accepted by that adapter.
  */
 export function getCustomModelParameterSchema(type: ChatModelProviderType): ModelParameterSchema {
-  return type === "anthropic" ? anthropicParameterSchema : openAICompatibleParameterSchema;
+  if (type === "anthropic") return anthropicParameterSchema;
+  if (type === "openai-response") return openAIResponseParameterSchema;
+  return openAICompatibleParameterSchema;
 }
 
 /**
@@ -252,6 +255,7 @@ export function createProviderChatModel(
       ...(options.apiKey ? { apiKey: options.apiKey } : {}),
       ...modelMetadata,
       vision: options.capabilities?.includes("vision") ?? false,
+      reasoningSummary: parameters["reasoningSummary"] === "auto" ? "auto" : "off",
     });
     return toConfiguredProviderChatModel(
       adapter.model,

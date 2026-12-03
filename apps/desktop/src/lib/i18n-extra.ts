@@ -176,6 +176,13 @@ export const extraMessages = {
     "zh-CN": "点击模型 ID 可在新增模型中直接使用",
   },
   模型参数: { en: "Model parameters", "zh-CN": "模型参数" },
+  推理摘要: { en: "Reasoning summary", "zh-CN": "推理摘要" },
+  "仅控制是否请求推理摘要，不改变推理强度。": {
+    en: "Controls whether to request a reasoning summary without changing reasoning effort.",
+    "zh-CN": "仅控制是否请求推理摘要，不改变推理强度。",
+  },
+  "modelParameter.reasoningSummary.off": { en: "Off", "zh-CN": "关闭" },
+  "modelParameter.reasoningSummary.auto": { en: "Auto", "zh-CN": "自动" },
   显示APIKey: { en: "Show API key", "zh-CN": "显示 API Key" },
   隐藏APIKey: { en: "Hide API key", "zh-CN": "隐藏 API Key" },
   "显示 API Key": { en: "Show API key", "zh-CN": "显示 API Key" },

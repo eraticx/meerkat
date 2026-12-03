@@ -20,6 +20,21 @@ export const openAICompatibleParameterSchema: ModelParameterSchema = {
   },
 };
 
+/** OpenAI Responses can independently request a provider-generated reasoning summary. */
+export const openAIResponseParameterSchema: ModelParameterSchema = {
+  ...openAICompatibleParameterSchema,
+  properties: {
+    ...openAICompatibleParameterSchema.properties,
+    reasoningSummary: {
+      type: "string",
+      title: "推理摘要",
+      description: "仅控制是否请求推理摘要，不改变推理强度。",
+      enum: ["off", "auto"],
+      default: "off",
+    },
+  },
+};
+
 /** Parameters exposed by AgentScope's Anthropic chat model, excluding existing reasoning controls. */
 export const anthropicParameterSchema: ModelParameterSchema = {
   type: "object",
