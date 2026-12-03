@@ -108,6 +108,8 @@
 
 目录模型提交 `source: "catalog"`、`endpointType`、`cardId` 和可选参数、思考设置、启用状态；Backend 按该端点的模型卡校验。自定义模型按相同端点的 `customParameterSchema` 校验。
 
+仅 `openai-response` 端点支持 `parameters.reasoningSummary`，对应新增或编辑模型时「可用思考等级」下方的「推理摘要」。`"off"`（关闭，缺省值）不向上游发送 `reasoning.summary`，不改变推理强度；`"auto"`（自动）沿用 Pi 为启用推理的请求发送 `reasoning.summary: "auto"` 的行为。未配置该参数的旧模型也按关闭处理。设置只影响后续请求，不修改已保存的摘要；兼容端点主动返回的推理内容仍按原规则展示。
+
 OpenAI 图片模型可手动填写服务商提供的模型 ID，也可从已获取的上游 ID 中选择。以下请求添加 GPT Image 2.6 Flare，画布尺寸自动继承模型预设。
 
 ```json
