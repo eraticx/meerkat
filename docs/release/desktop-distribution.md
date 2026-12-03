@@ -139,7 +139,7 @@ Windows 安装包位于 `apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/re
 
 当前没有 Apple Developer 或 Windows 代码签名证书，产物只适合内部测试分发：
 
-- macOS 会阻止首次打开。接收者需要在系统“隐私与安全性”中确认“仍要打开”。
+- macOS 未配置 Apple Developer ID 签名与公证，通过浏览器下载的安装包带有 `com.apple.quarantine` 隔离属性，安装后直接打开会被 Gatekeeper 拦截并提示“已损坏，无法打开”。将应用拖入 `/Applications` 后，需在终端执行 `xattr -cr /Applications/Meerkat.app` 清除隔离属性再打开。
 - Windows 会显示未知发布者，并可能触发 SmartScreen；接收者需要确认仍要运行。
 
 面向公众发布前，应分别补充 Apple Developer ID 签名与公证，以及 Windows Authenticode 代码签名。
