@@ -1,6 +1,6 @@
 {
   "name": "meerkat",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
@@ -31,7 +31,8 @@
     "tauri:dev": "node mock/start.mjs",
     "tauri:dev:mock": "node mock/start.mjs",
     "test": "turbo run test",
-    "typecheck": "turbo run typecheck"
+    "typecheck": "turbo run typecheck",
+    "version:set": "node scripts/set-workspace-version.mjs"
   },
   "devDependencies": {
     "@meerkat/eslint-config": "workspace:*",

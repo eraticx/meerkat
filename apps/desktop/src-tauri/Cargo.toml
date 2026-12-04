@@ -32,4 +32,5 @@ tauri-plugin-dialog = "2.7.1"
 tauri-plugin-notification = "2.3.3"
 tauri-plugin-shell = "2.3.5"
 tauri-plugin-single-instance = "2.4.3"
+tauri-plugin-updater = "=2.10.1"
 uuid = { version = "1", features = ["v4"] }
