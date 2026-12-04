@@ -1,6 +1,6 @@
 # 图片生成与再创作
 
-聊天图片创作通过 Pi `1.5.2` 的 `ImageModel`、自定义 Provider 注册和 `ModelRuntime.generateImages()` 执行，使用既有 Session、工具权限、HTTP/SSE 和附件存储。`@meerkat/model-providers` 按显式配置选择 Agnes 或 OpenAI 适配器。设置、画布和聊天共用适配器提供的模型规格与调用校验。
+聊天图片创作通过 Pi `1.8.0` 的 `ImageModel`、自定义 Provider 注册和 `ModelRuntime.generateImages()` 执行，使用既有 Session、工具权限、HTTP/SSE 和附件存储。`@meerkat/model-providers` 按显式配置选择 Agnes 或 OpenAI 适配器。设置、画布和聊天共用适配器提供的模型规格与调用校验。
 
 ## 配置与界面
 

@@ -1,6 +1,8 @@
 # MCP Client
 
-会话 MCP 使用 Pi `1.5.2` 的 `createMcpExtension()` 与 `createToolSearchExtension()`。Backend 的 `src/mcp/pi-extension.ts` 负责把应用配置、权限和 工具执行登记 接到 Pi 公共扩展 API；Pi 负责协议通信、动态工具注册、资源工具、连接恢复和关闭。不导入 Pi 私有模块，不修改私有 registry 或 `agent.state.tools`。
+会话 MCP 使用 Pi `1.8.0` 的 `createMcpExtension()` 与 `createToolSearchExtension()`。Backend 的 `src/mcp/pi-extension.ts` 负责把应用配置、权限和 工具执行登记 接到 Pi 公共扩展 API；Pi 负责协议通信、动态工具注册、资源工具、连接恢复和关闭。不导入 Pi 私有模块，不修改私有 registry 或 `agent.state.tools`。
+
+协议协商保持 Pi 默认 `auto` 模式：默认先发 `initialize` 兼容既有服务端，遇到拒绝 `initialize` 的 MCP `2026-07-28` 无状态服务端时由 Pi 自动降级到 `server/discover`（stdio 服务端退出或拒绝时单次重启），Backend 状态观察器同步跟踪 `initialize`、`server/discover` 与 `tools/list`，避免降级期间误报连接失败。
 
 服务配置继续保存在当前 Meerkat 环境的 `meerkat.json`，不读取用户或项目的 `mcp.json`。应用服务 ID 作为 Pi 服务名，显示名称进入 namespace 别名与描述，已有包含空格或中文的显示名称无需改名。工具默认使用 `deferred` exposure，通过原生 `tool_search` 搜索并加载；首次发现的工具可从同次请求的下一次模型调用起使用，Pi 按分支记录已加载工具，不在每次请求结束时统一重置；SDK 重建时，桥接从 Pi 的公开 transcript helper 读取活动分支工具声明，并在对应原生工具完成注册后恢复可见性。
 
@@ -8,7 +10,7 @@
 
 会话连接由 Pi 按运行时持有，不跨 Session 共享，也不使用原有十分钟空闲关闭策略。设置页汇总已加载 Pi 运行时的非敏感连接状态；HTTP、STDIO 凭证只在 Backend 内使用。OAuth 凭证和 MCP 日志保存在当前环境的 `pi/` 目录，服务发送的日志正文替换为固定提示，不记录原始内容。原生 `/mcp` 状态、登录和重连命令通过已有 Extension UI bridge 使用；TUI 专用管理界面不在 Desktop 中渲染。
 
-`@meerkat/mcp-client` 使用 `@earendil-works/pi-mcp` 提供应用的 transport 工厂与设置页连接诊断。STDIO 只继承安全环境白名单及显式配置；环境变量和 Header 保持字面值，不执行 `!command`。官方 MCP SDK 仅用于其安全环境白名单函数，不承担通信。诊断连接仍由 Backend 按配置指纹复用，并在空闲十分钟后关闭；Pi 客户端负责验证和遍历完整工具目录。
+`@meerkat/mcp-client` 使用 `@earendil-works/pi-mcp` 提供应用的 transport 工厂与设置页连接诊断。STDIO 只继承安全环境白名单及显式配置；环境变量和 Header 保持字面值，不执行 `!command`。官方 MCP SDK 仅用于其安全环境白名单函数，不承担通信。诊断连接仍由 Backend 按配置指纹复用，并在空闲十分钟后关闭；Pi 客户端负责验证和遍历完整工具目录，stdio 诊断连接同步支持 `2026-07-28` 无状态协议的单次重启回退，无 `tools` 能力的服务端返回空目录。
 
 会话结果使用 Pi MCP 的原生转换：文本截断、图片、资源链接、结构化结果和 `isError` 保持 Pi 语义。业务错误以错误结果返回，保留服务提供的可读正文和详情；连接、协议失败与取消仍通过原生执行失败传播，不自动重试工具副作用。原生 `structuredContent` 是完整 MCP `CallToolResult`（沿用 Pi 对顶层 `_meta` 的省略），工具的输出 schema 描述该结果 envelope，其中的 `structuredContent` 属性对应上游业务 schema。
 
