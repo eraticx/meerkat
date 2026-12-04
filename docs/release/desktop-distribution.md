@@ -16,29 +16,31 @@ macOS ARM64 安装包在 Apple Silicon Mac 上原生生成；macOS x64 安装包
 
 产品版本遵循 [Semantic Versioning](https://semver.org/)，并以仓库根目录 `package.json` 的 `version` 为唯一来源。Tauri 在打包时读取该值，Vite 也会在构建桌面前端时将它注入聊天和设置侧栏的版本标签。
 
-准备新版本时，在干净的发布分支上执行：
+准备产品版本时，在干净的 Git 工作区执行 pnpm 标准版本命令：
 
 ```bash
-pnpm version 0.1.0 --no-git-tag-version
+pnpm version patch
 ```
 
-将 `0.1.0` 替换为目标版本。该命令只更新版本文件，不自动提交或创建 Git tag。不要单独修改 `tauri.conf.json` 或 UI 中的版本号。
+也可用 `pnpm version minor` 或 `pnpm version major` 升级次版本或主版本，或用 `pnpm version 0.1.5` 指定版本。默认行为会更新根目录 `package.json`，并创建版本提交及 `v` 前缀 Git tag；不会同步其他 workspace 包的版本。不要单独修改 `tauri.conf.json` 或 UI 中的版本号。
+
+如果需要将根目录及 `apps/*`、`packages/*` 下所有包的 `package.json` 版本同步为同一 `major.minor.patch` 版本，可执行：
+
+```bash
+pnpm version:set 0.1.5
+```
+
+该命令只更新各 `package.json` 的 `version` 字段，不创建 Git 提交或 tag；用于发版时需自行提交版本变更并创建对应的 `v` tag。
 
 ## 发版流程
 
-1. 根据变更影响选择下一个 SemVer 版本，并用上述命令更新版本号。
+1. 确保产品代码已提交且工作区干净。仅更新产品版本时，使用 `pnpm version patch`（或 `minor`、`major`、指定版本）；若需同步所有 workspace 包，则使用 `pnpm version:set <版本>`，并手动提交变更及创建 `v<版本>` tag。
 2. 执行 `pnpm install --frozen-lockfile` 和 `pnpm check`，确认将要发布的提交通过完整检查。
-3. 提交版本变更，创建与产品版本一致的 annotated tag，例如：
-
-   ```bash
-   git commit -am "release: v0.1.0"
-   git tag -a v0.1.0 -m "Meerkat v0.1.0"
-   git push origin main v0.1.0
-   ```
+3. 推送版本提交与 tag，例如 `git push origin main v0.1.5`。
 
 4. 检出同一个 tag，在 Apple Silicon Mac 上生成 macOS ARM64 和 x64 安装包，或在 Intel Mac 上原生生成 x64 安装包；Windows x64 可在原生 Windows 或已配置交叉工具链的 Mac 上生成。
 5. 在目标系统安装并启动产物，确认设置侧栏版本、基础启动和 Backend 连接正常；Mac 上成功生成 Windows 安装包不代表已经验证 Windows 运行。
-6. 创建同名 Release，附上三个安装包、变更说明和 SHA-256 校验值。当前产物未签名，只应作为内部测试版本分发。
+6. 创建同名 Release，附上三个安装包、变更说明和 SHA-256 校验值。启用签名更新时同时附上三平台更新包、对应 `.sig` 和 `latest.json`；手动上传时清单中的平台、版本、签名必须与同一 Release 的产物一致。当前产物未进行平台代码签名，只适合内部测试分发。
 
 ## GitHub Actions 自动发版
 
@@ -49,9 +51,19 @@ pnpm version 0.1.0 --no-git-tag-version
 
 ## 软件更新检查
 
-正式桌面版每次启动进程时在后台查询 [GitHub Releases 的最新正式版](https://api.github.com/repos/eraticx/meerkat/releases/latest)，按 SemVer 比较发布标签与应用版本，不阻塞应用启动。恢复托盘窗口不会重复检查，开发版也不自动检查。没有新版或检查失败时不弹窗；用户可从「设置 → 关于」或 macOS 应用菜单手动检查，进行中的请求会复用。
+正式桌面版每次启动进程时会在后台查询 [GitHub Releases 的最新正式版](https://api.github.com/repos/eraticx/meerkat/releases/latest)，按 SemVer 比较发布标签与应用版本。恢复托盘窗口不会重复检查，开发版不自动检查。用户也可从「设置 → 关于」或 macOS 应用菜单手动检查，进行中的请求会复用。
 
-发现新版时显示版本号，并提供「前往 GitHub 下载」和「稍后再说」。用户确认后，在系统浏览器打开该版本的 Release 页面，自行选择安装包；应用不自动下载或安装。
+发现新版后自动下载该发布 tag 对应的平台更新包。下载进度显示于关于页；自动下载进行时启动不等待，完成后提醒用户。更新包只有通过 Tauri updater 公钥验签后才保存在当前应用进程的内存中，并显示「立即更新」。用户可稍后从「设置 → 关于」安装；未确认前不会安装、退出或重启。完全退出应用后该内存包不保留，再次打开时会重新检查和下载。
+
+macOS 使用 `.app.tar.gz` 更新包就地替换应用 bundle，并通过 Tauri 重启流程重新启动；Windows 使用已签名的 NSIS `.exe` 更新包，点击安装后会先按 Backend 生命周期请求并等待 Backend 退出，再启动 NSIS 安装器。安装器会退出应用并按安装模式重新启动应用。
+
+若版本没有匹配当前平台的签名产物、网络或验签失败，关于页保留重试与前往 GitHub release 的手动回退，不安装未验签的文件。首个包含 updater 的版本仍需先手动安装；之后客户端才会应用内更新。updater 资源签名与 Apple Developer ID 签名、公证及 Windows Authenticode 不同，不能消除 Gatekeeper/SmartScreen 提示。
+
+### 更新签名配置
+
+生成 Tauri updater 公私钥后，发布维护者只在受保护的 GitHub Actions secret 中保存 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，并将配套公钥设置为仓库/组织 Actions variable `TAURI_UPDATER_PUBLIC_KEY`。私钥不得写入仓库、配置文件或工作流输出。发布工作流要求私钥和公钥同时存在或同时缺省；只配置其中之一时立即失败。没有配置时仍发布原来的 `.dmg` 与 `.exe` 手动安装包，不生成更新清单。
+
+配置完整时，三个原生构建各自生成 Tauri 更新 bundle 与签名。macOS 构建命令在启用更新签名时追加 `app` bundle target，因为 tauri-bundler 仅在构建目标包含 `app` 时归档 `.app.tar.gz`；只构建 `dmg` 不会产出更新包。macOS ARM64、macOS x64 和 Windows x64 更新资源在合并后由发行脚本校验，并生成带固定 release tag URL 的 `latest.json`；只有确认三个平台资源及签名都齐全才上传清单。
 
 ## 构建前提
 

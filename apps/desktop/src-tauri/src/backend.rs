@@ -357,11 +357,10 @@ fn spawn_backend(
     let entry_path = backend_directory.join("dist").join("main.js");
     let migrations_directory = backend_directory.join("drizzle");
     let sqlite_binding_path = backend_directory.join("better_sqlite3.node");
-    let ripgrep_path = backend_directory.join("tools").join(if cfg!(windows) {
-        "rg.exe"
-    } else {
-        "rg"
-    });
+    let ripgrep_path =
+        backend_directory
+            .join("tools")
+            .join(if cfg!(windows) { "rg.exe" } else { "rg" });
     if !entry_path.is_file() || !migrations_directory.is_dir() || !sqlite_binding_path.is_file() {
         return Err("Meerkat Backend 资源不完整，请重新安装应用。");
     }
@@ -553,9 +552,31 @@ fn backend_failure_message(message: &str, diagnostic: Option<&str>) -> String {
     }
 }
 
+/** Requests and waits for the packaged Backend to stop before the Windows installer exits the app. */
+pub(crate) fn shutdown_before_update(app: &AppHandle) {
+    #[cfg(not(any(debug_assertions, feature = "external-backend")))]
+    {
+        let manager = app.state::<BackendManager>();
+        if manager.request_shutdown() {
+            manager.finish_shutdown();
+        }
+    }
+    #[cfg(any(debug_assertions, feature = "external-backend"))]
+    let _ = app;
+}
+
 #[cfg(not(any(debug_assertions, feature = "external-backend")))]
-pub(crate) fn handle_exit_requested(app: &AppHandle, api: &tauri::ExitRequestApi) {
-    if !app.state::<BackendManager>().request_shutdown() {
+pub(crate) fn handle_exit_requested(
+    app: &AppHandle,
+    api: &tauri::ExitRequestApi,
+    exit_code: Option<i32>,
+) {
+    let manager = app.state::<BackendManager>();
+    if !manager.request_shutdown() {
+        return;
+    }
+    if exit_code == Some(tauri::RESTART_EXIT_CODE) {
+        manager.finish_shutdown();
         return;
     }
 
@@ -563,6 +584,6 @@ pub(crate) fn handle_exit_requested(app: &AppHandle, api: &tauri::ExitRequestApi
     let app = app.clone();
     std::thread::spawn(move || {
         app.state::<BackendManager>().finish_shutdown();
-        app.exit(0);
+        app.exit(exit_code.unwrap_or_default());
     });
 }

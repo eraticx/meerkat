@@ -44,7 +44,8 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
 
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -72,6 +73,7 @@ pub fn run() {
 
     let builder = builder
         .manage(backend::BackendManager::default())
+        .manage(updater::UpdateManager::default())
         .invoke_handler(tauri::generate_handler![
             backend::backend_connection,
             backend::restart_backend,
@@ -80,6 +82,8 @@ pub fn run() {
             video_export::save_generated_video,
             open_external_url,
             updater::check_update,
+            updater::download_update,
+            updater::install_update,
             updater::open_update_release
         ])
         .setup(|app| {
@@ -104,8 +108,8 @@ pub fn run() {
             show_main_window(_app);
         }
         #[cfg(not(any(debug_assertions, feature = "external-backend")))]
-        if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-            backend::handle_exit_requested(_app, api);
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = &_event {
+            backend::handle_exit_requested(_app, api, *code);
         }
     });
 }
