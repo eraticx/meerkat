@@ -1,6 +1,6 @@
 {
   "name": "@meerkat/protocol",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -23,8 +23,8 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.5.2",
-    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@meerkat/typescript-config": "workspace:*",
     "typescript": "catalog:"
   }

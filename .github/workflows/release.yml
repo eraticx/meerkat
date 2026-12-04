@@ -172,6 +172,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Download build artifacts
         uses: actions/download-artifact@v8
@@ -194,16 +196,35 @@ jobs:
           fi
           cat SHA256SUMS.txt
 
+      - name: Prepare Release notes
+        shell: bash
+        run: |
+          tag_ref="refs/tags/${GITHUB_REF_NAME}"
+          tag_notes=""
+          if [[ "$(git cat-file -t "$tag_ref" 2>/dev/null || true)" == "tag" ]]; then
+            tag_notes="$(git for-each-ref --format='%(contents:body)' "$tag_ref")"
+          fi
+
+          release_notes_path="$RUNNER_TEMP/meerkat-release-notes.md"
+          cat > "$release_notes_path" <<'EOF'
+          > [!NOTE]
+          > 当前安装包未配置代码签名与公证，仅适用于内部测试：
+          > - **macOS**：通过浏览器下载的每个新版本都可能带有隔离属性，直接打开可能提示「“Meerkat”已损坏，无法打开」（并非文件损坏）。将应用拖入「应用程序」后，在终端执行 `xattr -dr com.apple.quarantine /Applications/Meerkat.app` 移除当前版本的隔离属性，再打开即可。该命令只对当前安装的版本生效。
+          > - **Windows**：如触发 SmartScreen 提示，请选择「更多信息 → 仍要运行」。
+          EOF
+
+          if [[ -n "$tag_notes" ]]; then
+            printf '\n%s\n' "$tag_notes" >> "$release_notes_path"
+          else
+            printf '\n> 此 tag 未附带说明；下方为 GitHub 根据提交记录生成的变更说明。\n' >> "$release_notes_path"
+          fi
+
       - name: Create draft GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
-          body: |
-            > [!NOTE]
-            > 当前安装包未配置代码签名与公证，仅适用于内部测试：
-            > - **macOS**：通过浏览器下载后带有隔离属性，直接打开会提示「“Meerkat”已损坏，无法打开」（并非文件损坏）。将应用拖入「应用程序」后，在终端执行 `xattr -cr /Applications/Meerkat.app` 移除隔离属性，再打开即可。
-            > - **Windows**：如触发 SmartScreen 提示，请选择「更多信息 → 仍要运行」。
+          body_path: ${{ runner.temp }}/meerkat-release-notes.md
           files: |
             release-assets/*

@@ -4,9 +4,9 @@
 
 ## Pi wire
 
-`pi-wire.ts` 为锁定的 Pi `1.5.2` 维护 JSON-safe schema：Session Header/Entry/Tree、Message/content/Usage、`JsonAgentSessionEvent` 与 RPC Extension UI。
+`pi-wire.ts` 为锁定的 Pi `1.8.0` 维护 JSON-safe schema：Session Header/Entry/Tree、Message/content/Usage、`JsonAgentSessionEvent` 与 RPC Extension UI。
 
-ToolCall 保留可选 `argumentsError`，表示模型参数未形成有效 JSON 对象；Usage 保留可选 `cost.totalFromProvider`，表示总费用由提供商实际报告，缺失时仍按目录估算处理。
+ToolCall 保留可选 `argumentsError`，表示模型参数未形成有效 JSON 对象；Usage 保留可选 `imageOutput`（图片输出 token 拆分数）与 `cost.totalFromProvider`（总费用由提供商实际报告，缺失时仍按目录估算处理）；BashExecutionMessage 保留可选 `fullOutputError`（截断输出未能保存临时文件时的原因）。
 
 公开事件包含 `agent_settled.aborted` 和可选的 `tool_execution_end.durationMs`；Assistant 与 ToolResult Message 也保留可选 `durationMs`，旧消息可以不带该字段。Host 在停止决定与工具终结持久化完成后发布最终取消状态。
 

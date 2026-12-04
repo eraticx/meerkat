@@ -5,6 +5,7 @@ apps/desktop/src-tauri/gen
 docs/pi/1.0.2
 docs/pi/1.2.0
 docs/pi/1.5.2
+docs/pi/1.8.0
 node_modules
 target
 pnpm-lock.yaml

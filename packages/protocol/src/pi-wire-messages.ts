@@ -87,6 +87,7 @@ export const piUsageSchema = z
     cacheWrite: z.number().nonnegative(),
     cacheWrite1h: z.number().nonnegative().optional(),
     reasoning: z.number().nonnegative().optional(),
+    imageOutput: z.number().nonnegative().optional(),
     totalTokens: z.number().nonnegative(),
     cost: z
       .object({
@@ -220,6 +221,7 @@ const piBashExecutionMessageSchema = z
     cancelled: z.boolean(),
     truncated: z.boolean(),
     fullOutputPath: z.string().optional(),
+    fullOutputError: z.string().optional(),
     timestamp: z.number(),
     excludeFromContext: z.boolean().optional(),
   })
