@@ -364,13 +364,16 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
           }
         };
         transport.send = async (message, sendOptions) => {
-          const observedMethod =
-            "method" in message && "id" in message ? toObservedMcpMethod(message.method) : null;
-          const requestId =
-            observedMethod && "id" in message ? normalizeJsonRpcRequestId(message.id) : undefined;
-          if (observedMethod && requestId !== undefined) {
+          // 只有客户端请求同时带 `method` 和 `id`；该判断同时把 `params` 收窄到请求类型上。
+          const request =
+            "method" in message && "id" in message
+              ? { method: message.method, id: message.id, params: message.params }
+              : null;
+          const observedMethod = request === null ? null : toObservedMcpMethod(request.method);
+          const requestId = request === null ? undefined : normalizeJsonRpcRequestId(request.id);
+          if (request !== null && observedMethod !== null && requestId !== undefined) {
             requests.set(requestId, observedMethod);
-            const params = message.params;
+            const { params } = request;
             if (
               observedMethod === "tools/list" &&
               (!params || typeof params !== "object" || !("cursor" in params))
