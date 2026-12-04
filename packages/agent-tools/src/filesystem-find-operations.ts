@@ -54,7 +54,7 @@ async function searchWithRipgrep(
           "--no-config",
           "--files",
           "--hidden",
-          `--glob=${pattern}`,
+          `--glob=${normalizeFindGlobPattern(pattern)}`,
           ...ignore.map((ignored) => `--glob=!${ignored}`),
           ".",
         ],
@@ -139,6 +139,12 @@ async function searchWithRipgrep(
       finish(files);
     });
   });
+}
+
+/** Aligns ripgrep glob matching with Pi 1.8's find pattern normalization for relative paths. */
+function normalizeFindGlobPattern(pattern: string): string {
+  const normalized = process.platform === "win32" ? pattern.replaceAll("\\", "/") : pattern;
+  return normalized.replace(/^(?:\.\/)+/, "");
 }
 
 function normalizeRipgrepPath(path: string): string {

@@ -24,6 +24,10 @@ import type { McpServerDetail } from "@meerkat/protocol";
 import type { McpServerService } from "./configure.js";
 import { describeMcpConnectionFailure } from "./connection-error.js";
 
+const STATELESS_MCP_PROTOCOL = "2026-07-28";
+
+type ObservedMcpMethod = "initialize" | "server/discover" | "tools/list";
+
 interface PiMcpOptions {
   readonly service: McpServerService;
   readonly execution: ToolExecutionService;
@@ -244,12 +248,15 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
           if (!disposed && generations.get(entry.name) === generation)
             status.update(entry.name, value);
         };
-        const requests = new Map<unknown, string>();
+        const requests = new Map<unknown, ObservedMcpMethod>();
         let count = 0;
+        let connected = false;
         let failed = false;
         let closing = false;
+        let pendingInitializeError: unknown = null;
         const failure = (error: unknown) => {
           failed = true;
+          pendingInitializeError = null;
           const failureInfo = describeMcpConnectionFailure(error, {
             fallbackHttpStatus: lastUnauthorizedStatus,
           });
@@ -263,22 +270,53 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
         const cleanups = [
           transport.onMessage((message) => {
             if (!("id" in message)) return;
-            const method = requests.get(message.id);
+            const requestId = normalizeJsonRpcRequestId(message.id);
+            const method = requests.get(requestId);
             if (!method) return;
-            requests.delete(message.id);
+            requests.delete(requestId);
             if ("error" in message) {
-              failure(
-                Object.assign(new Error(message.error.message), {
-                  name: "McpError",
-                  code: message.error.code,
-                }),
-              );
+              const rpcError = Object.assign(new Error(message.error.message), {
+                name: "McpError",
+                code: message.error.code,
+              });
+              // Pi 1.8 falls back to server/discover on the same transport when initialize is rejected;
+              // defer marking failed until fallback fails or the transport closes.
+              if (method === "initialize") {
+                pendingInitializeError = rpcError;
+                return;
+              }
+              failure(rpcError);
               return;
             }
             if (!("result" in message)) return;
             lastUnauthorizedStatus = null;
-            if (method === "initialize")
+            if (method === "initialize") {
+              const protocolVersion =
+                message.result &&
+                typeof message.result === "object" &&
+                "protocolVersion" in message.result
+                  ? message.result.protocolVersion
+                  : undefined;
+              // Answering initialize with 2026-07-28 makes Pi switch to server/discover next.
+              if (protocolVersion === STATELESS_MCP_PROTOCOL) {
+                pendingInitializeError = new Error(
+                  "MCP server answered initialize with the stateless protocol revision",
+                );
+                return;
+              }
+              pendingInitializeError = null;
+              connected = true;
+              failed = false;
               update({ state: "connected", toolCount: null, httpStatus: null, error: null });
+              return;
+            }
+            if (method === "server/discover") {
+              pendingInitializeError = null;
+              connected = true;
+              failed = false;
+              update({ state: "connected", toolCount: null, httpStatus: null, error: null });
+              return;
+            }
             const result = message.result;
             if (
               method === "tools/list" &&
@@ -287,6 +325,9 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
               "tools" in result &&
               Array.isArray(result.tools)
             ) {
+              pendingInitializeError = null;
+              connected = true;
+              failed = false;
               count += result.tools.length;
               update({ state: "connected", toolCount: count, httpStatus: null, error: null });
             }
@@ -294,6 +335,10 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
           transport.onError(failure),
           transport.onClose(() => {
             if (failed) return;
+            if (!connected && pendingInitializeError !== null) {
+              failure(pendingInitializeError);
+              return;
+            }
             if (!closing && requests.size > 0) {
               failure(
                 Object.assign(new Error("MCP connection closed"), {
@@ -319,15 +364,18 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
           }
         };
         transport.send = async (message, sendOptions) => {
-          if (
-            "method" in message &&
-            "id" in message &&
-            (message.method === "initialize" || message.method === "tools/list")
-          ) {
-            requests.set(message.id, message.method);
-            const params = message.params;
+          // 只有客户端请求同时带 `method` 和 `id`；该判断同时把 `params` 收窄到请求类型上。
+          const request =
+            "method" in message && "id" in message
+              ? { method: message.method, id: message.id, params: message.params }
+              : null;
+          const observedMethod = request === null ? null : toObservedMcpMethod(request.method);
+          const requestId = request === null ? undefined : normalizeJsonRpcRequestId(request.id);
+          if (request !== null && observedMethod !== null && requestId !== undefined) {
+            requests.set(requestId, observedMethod);
+            const { params } = request;
             if (
-              message.method === "tools/list" &&
+              observedMethod === "tools/list" &&
               (!params || typeof params !== "object" || !("cursor" in params))
             )
               count = 0;
@@ -335,12 +383,20 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
           try {
             await send(message, sendOptions);
           } catch (error) {
-            failure(error);
+            if (observedMethod === "initialize" && isHttp400Error(error)) {
+              if (requestId !== undefined) requests.delete(requestId);
+              pendingInitializeError = error;
+            } else {
+              failure(error);
+            }
             throw error;
           }
         };
         transport.close = async () => {
           closing = true;
+          if (!failed && !connected && pendingInitializeError !== null) {
+            failure(pendingInitializeError);
+          }
           try {
             await close();
           } finally {
@@ -393,4 +449,24 @@ function toPiConfig(server: McpServerDetail): McpServerConfig {
   return server.transport === "stdio"
     ? { ...common, command: server.command, args: [...server.args], env: { ...server.env } }
     : { ...common, url: server.url, headers: { ...server.headers } };
+}
+
+function toObservedMcpMethod(method: string): ObservedMcpMethod | null {
+  return method === "initialize" || method === "server/discover" || method === "tools/list"
+    ? method
+    : null;
+}
+
+/** Matches Pi's numeric JSON-RPC ID normalization for servers that echo numeric IDs as strings. */
+function normalizeJsonRpcRequestId(id: unknown): unknown {
+  return typeof id === "string" && /^(0|[1-9]\d*)$/.test(id) ? Number(id) : id;
+}
+
+function isHttp400Error(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    (error as { status?: unknown }).status === 400
+  );
 }

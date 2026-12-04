@@ -1,6 +1,6 @@
 # Pi 文档参考
 
-Meerkat 当前锁定 Pi `1.5.2`。用于实现和源码核对的本地官方文档快照位于 [docs/pi/README.md](../pi/README.md)，可直接被仓库搜索和上下文索引。
+Meerkat 当前锁定 Pi `1.8.0`。用于实现和源码核对的本地官方文档快照位于 [docs/pi/README.md](../pi/README.md)，可直接被仓库搜索和上下文索引。
 
 在线文档用于了解最新公开用法：
 

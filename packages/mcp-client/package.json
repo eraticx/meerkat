@@ -1,6 +1,6 @@
 {
   "name": "@meerkat/mcp-client",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -20,7 +20,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@earendil-works/pi-mcp": "1.5.2",
+    "@earendil-works/pi-mcp": "1.8.0",
     "@meerkat/tool-execution": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:"
   },
