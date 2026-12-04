@@ -34,19 +34,17 @@ pnpm version:set 0.1.5
 
 ## 发版流程
 
-1. 确保产品代码已提交且工作区干净。仅更新产品版本时，使用 `pnpm version patch`（或 `minor`、`major`、指定版本）；若需同步所有 workspace 包，则使用 `pnpm version:set <版本>`，并手动提交变更及创建 `v<版本>` tag。
+1. 确保产品代码已提交且工作区干净。仅更新产品版本时，使用 `pnpm version patch`（或 `minor`、`major`、指定版本）；若需同步所有 workspace 包，则使用 `pnpm version:set <版本>`。
 2. 执行 `pnpm install --frozen-lockfile` 和 `pnpm check`，确认将要发布的提交通过完整检查。
-3. 推送版本提交与 tag，例如 `git push origin main v0.1.5`。
+3. 使用 `pnpm version` 时，它会按默认行为创建版本提交和 tag。使用 `pnpm version:set` 时，手动提交版本变更，并创建带更新说明的 annotated tag；工作流会把 tag 正文加入 Release notes。
 
-4. 检出同一个 tag，在 Apple Silicon Mac 上生成 macOS ARM64 和 x64 安装包，或在 Intel Mac 上原生生成 x64 安装包；Windows x64 可在原生 Windows 或已配置交叉工具链的 Mac 上生成。
-5. 在目标系统安装并启动产物，确认设置侧栏版本、基础启动和 Backend 连接正常；Mac 上成功生成 Windows 安装包不代表已经验证 Windows 运行。
-6. 创建同名 Release，附上三个安装包、变更说明和 SHA-256 校验值。启用签名更新时同时附上三平台更新包、对应 `.sig` 和 `latest.json`；手动上传时清单中的平台、版本、签名必须与同一 Release 的产物一致。当前产物未进行平台代码签名，只适合内部测试分发。
+4. 推送版本提交与 tag，例如 `git push origin main v0.1.5`。Tag push 会触发多平台构建；成功后工作流自动创建 Draft Release，将 annotated tag 正文放在 GitHub 自动生成的提交说明之前，并附上安装提示及构建产物。轻量 tag 或没有正文的 annotated tag会提示使用 GitHub 自动生成的说明。检查 Draft 后点击 Publish。
 
 ## GitHub Actions 自动发版
 
 仓库通过 `.github/workflows/release.yml` 自动完成多平台原生构建与发版：
 
-- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）、`macos-15-intel`（Intel）和 `windows-latest`（x64）三个原生 Runner 上并行构建 `.dmg` 与 NSIS `.exe` 安装包，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。在 GitHub 页面核对产物与说明后点击 Publish 即可公开。
+- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）、`macos-15-intel`（Intel）和 `windows-latest`（x64）三个原生 Runner 上并行构建 `.dmg` 与 NSIS `.exe` 安装包，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。如 tag 是 annotated tag，Release notes 会包含 tag 正文及 GitHub 自动生成的提交说明；检查附件与说明后点击 Publish 即可公开。
 - **手动试跑**：在 GitHub Actions 页面的 **Release Desktop** 工作流中点击 **Run workflow**（`workflow_dispatch`），会完整执行校验与三平台构建，并将安装包上传为 Workflow Artifacts 供下载验证，不会创建 GitHub Release。
 
 ## 软件更新检查
@@ -151,7 +149,7 @@ Windows 安装包位于 `apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/re
 
 当前没有 Apple Developer 或 Windows 代码签名证书，产物只适合内部测试分发：
 
-- macOS 未配置 Apple Developer ID 签名与公证，通过浏览器下载的安装包带有 `com.apple.quarantine` 隔离属性，安装后直接打开会被 Gatekeeper 拦截并提示“已损坏，无法打开”。将应用拖入 `/Applications` 后，需在终端执行 `xattr -cr /Applications/Meerkat.app` 清除隔离属性再打开。
+- macOS 未配置 Apple Developer ID 签名与公证，通过浏览器下载的每个新版本都可能带有 `com.apple.quarantine` 隔离属性，直接打开可能被 Gatekeeper 拦截并提示“已损坏，无法打开”。将应用拖入 `/Applications` 后，可在终端执行 `xattr -dr com.apple.quarantine /Applications/Meerkat.app` 移除当前版本及其内部文件的隔离属性，再打开即可。该命令只作用于当前安装的版本；后续重新下载并安装的新版本若仍带隔离属性，需要再次执行。
 - Windows 会显示未知发布者，并可能触发 SmartScreen；接收者需要确认仍要运行。
 
 面向公众发布前，应分别补充 Apple Developer ID 签名与公证，以及 Windows Authenticode 代码签名。

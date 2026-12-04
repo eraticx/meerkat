@@ -3,7 +3,7 @@ import { clampThinkingLevel, type Model, type SimpleStreamOptions } from "@earen
 
 import { resolvePiThinking } from "./pi-thinking.js";
 
-const NATIVE_GOOGLE_THINKING_LEVELS = new Set(["minimal", "low", "medium", "high"]);
+const NATIVE_GOOGLE_THINKING_LEVELS = new Set(["minimal", "low", "medium", "high", "xhigh"]);
 
 interface GoogleThinkingLevelOverride {
   readonly enabled: boolean;
@@ -38,8 +38,8 @@ export function createGoogleModel(options: GoogleModelOptions): {
   const stream: typeof streamSimple = (requestModel, context, streamOptions) => {
     const override = resolveExtendedGoogleThinking(requestModel, streamOptions);
     if (!override) return streamSimple(requestModel, context, streamOptions);
-    // pi-ai 1.5.2 only maps minimal/low/medium/high; bypass its allowlist with "high"
-    // and forward the configured extended thinkingLevel directly on the outgoing payload.
+    // pi-ai 1.8.0 natively maps minimal/low/medium/high/xhigh; bypass its allowlist with "high"
+    // only when forwarding further extended thinking levels (such as custom "max") on the payload.
     const safeModel: Model<"google-generative-ai"> = {
       ...requestModel,
       thinkingLevelMap: override.enabled

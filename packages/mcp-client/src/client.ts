@@ -8,7 +8,14 @@ import {
   type ToolAnnotations,
   type ToolResult,
 } from "@meerkat/tool-execution";
-import { McpClient, type Tool as McpSdkTool } from "@earendil-works/pi-mcp";
+import {
+  McpClient,
+  McpInitializeRejectedError,
+  McpTimeoutError,
+  STATELESS_PROTOCOL_VERSION,
+  type McpProtocolMode,
+  type Tool as McpSdkTool,
+} from "@earendil-works/pi-mcp";
 import { createMcpTransport } from "./transport.js";
 
 import type {
@@ -19,6 +26,7 @@ import type {
 } from "./types.js";
 
 const CONNECTION_TIMEOUT_MS = 30_000;
+const STATELESS_RESTART_TIMEOUT_MS = 10_000;
 const TOOL_CALL_TIMEOUT_MS = 120_000;
 
 /**
@@ -65,11 +73,46 @@ export async function connectMcpSession(
   signal?: AbortSignal,
   options: McpToolSessionOptions = {},
 ): Promise<McpToolSession> {
+  try {
+    const client = await openMcpClient(configuration, "auto", CONNECTION_TIMEOUT_MS, signal);
+    return createSession(client, options.toolNamespace);
+  } catch (error) {
+    // Mirror Pi 1.8's MCP runtime: a stdio server that only speaks MCP 2026-07-28 may exit or
+    // refuse server/discover after rejecting initialize, so retry once in stateless mode.
+    const shouldRetryStatelessStdio =
+      configuration.transport === "stdio" &&
+      !signal?.aborted &&
+      error instanceof McpInitializeRejectedError &&
+      !(error.discoverError instanceof McpTimeoutError);
+    if (!shouldRetryStatelessStdio) throw error;
+    try {
+      const client = await openMcpClient(
+        configuration,
+        STATELESS_PROTOCOL_VERSION,
+        Math.min(STATELESS_RESTART_TIMEOUT_MS, CONNECTION_TIMEOUT_MS),
+        signal,
+      );
+      return createSession(client, options.toolNamespace);
+    } catch (retryError) {
+      if (signal?.aborted) throw retryError;
+      throw error;
+    }
+  }
+}
+
+async function openMcpClient(
+  configuration: McpConnectionConfiguration,
+  protocol: McpProtocolMode,
+  connectTimeoutMs: number,
+  signal?: AbortSignal,
+): Promise<McpClient> {
   signal?.throwIfAborted();
   const client = new McpClient({
     name: "meerkat",
     version: "0.1.0",
+    protocol,
     requestTimeoutMs: CONNECTION_TIMEOUT_MS,
+    connectTimeoutMs,
   });
   const transport = createMcpTransport(configuration);
   let cancellation: Promise<void> | undefined;
@@ -80,7 +123,7 @@ export async function connectMcpSession(
   try {
     await client.connect(transport);
     signal?.throwIfAborted();
-    return createSession(client, options.toolNamespace);
+    return client;
   } catch (error) {
     await client.close().catch(() => undefined);
     throw error;
@@ -103,10 +146,13 @@ function createSession(client: McpClient, toolNamespace: string | undefined): Mc
   const discoverNext = async (signal?: AbortSignal): Promise<McpToolDiscoveryPage> => {
     if (closed) throw new Error("MCP session is closed.");
     if (catalogLoaded) return { tools: {}, nextCursor: null };
-    const listed = await client.listTools({
-      timeoutMs: CONNECTION_TIMEOUT_MS,
-      ...(signal ? { signal } : {}),
-    });
+    // Servers without the tools capability (resources/prompts only) do not answer tools/list.
+    const listed = client.serverCapabilities?.tools
+      ? await client.listTools({
+          timeoutMs: CONNECTION_TIMEOUT_MS,
+          ...(signal ? { signal } : {}),
+        })
+      : [];
     const pageTools = adaptToolPage(client, listed, remoteNames, names, toolNamePrefix);
     Object.assign(tools, pageTools);
     for (const tool of listed) remoteNames.add(tool.name);
