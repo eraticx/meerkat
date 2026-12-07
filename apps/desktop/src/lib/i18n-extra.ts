@@ -1,3 +1,4 @@
+import { appUpdateMessages } from "./i18n-app-update";
 import { imageCreationMessages } from "./i18n-image-creation";
 import { chatRenderingMessages } from "./i18n-chat-rendering";
 import { toolPresentationMessages } from "./i18n-tool-presentation";
@@ -5,6 +6,7 @@ import { videoModelMessages } from "./i18n-video-models";
 
 /** Additional UI messages kept separate from the core locale module. */
 export const extraMessages = {
+  ...appUpdateMessages,
   ...chatRenderingMessages,
   ...imageCreationMessages,
   ...toolPresentationMessages,
@@ -363,52 +365,6 @@ export const extraMessages = {
   "Meerkat 已完成本轮回复。": {
     en: "Meerkat finished this reply.",
     "zh-CN": "Meerkat 已完成本轮回复。",
-  },
-  软件更新: { en: "Software updates", "zh-CN": "软件更新" },
-  检查中: { en: "Checking", "zh-CN": "检查中" },
-  下载中: { en: "Downloading", "zh-CN": "下载中" },
-  "下载进度 {percent}%": {
-    en: "Downloading {percent}%",
-    "zh-CN": "下载进度 {percent}%",
-  },
-  "新版已下载，可立即更新。": {
-    en: "The new version is downloaded and ready to install.",
-    "zh-CN": "新版已下载，可立即更新。",
-  },
-  "无法自动下载新版，可重试或手动下载。": {
-    en: "The update could not be downloaded. Retry or download it from GitHub.",
-    "zh-CN": "无法自动下载新版，可重试或手动下载。",
-  },
-  "已下载新版 {version}，等待安装。": {
-    en: "Version {version} is downloaded and ready to install.",
-    "zh-CN": "已下载新版 {version}，等待安装。",
-  },
-  正在安装更新: { en: "Installing update", "zh-CN": "正在安装更新" },
-  "安装更新失败，请重试或手动下载。": {
-    en: "The update could not be installed. Retry or download it from GitHub.",
-    "zh-CN": "安装更新失败，请重试或手动下载。",
-  },
-  立即更新: { en: "Install update", "zh-CN": "立即更新" },
-  重试: { en: "Retry", "zh-CN": "重试" },
-  已是最新: { en: "Up to date", "zh-CN": "已是最新" },
-  检查更新: { en: "Check for updates", "zh-CN": "检查更新" },
-  "检查更新失败，请稍后重试。": {
-    en: "Update check failed. Please try again later.",
-    "zh-CN": "检查更新失败，请稍后重试。",
-  },
-  "发现新版本 {version}": {
-    en: "New version available: {version}",
-    "zh-CN": "发现新版本 {version}",
-  },
-  "前往 GitHub 下载": { en: "Download from GitHub", "zh-CN": "前往 GitHub 下载" },
-  稍后再说: { en: "Not now", "zh-CN": "稍后再说" },
-  "可前往 GitHub 下载并手动安装新版。": {
-    en: "You can download and install the new version from GitHub.",
-    "zh-CN": "可前往 GitHub 下载并手动安装新版。",
-  },
-  "无法打开 GitHub 下载页面。": {
-    en: "Could not open the GitHub download page.",
-    "zh-CN": "无法打开 GitHub 下载页面。",
   },
   智能体管理: { en: "Agent management", "zh-CN": "智能体管理" },
   已配置智能体: { en: "Configured agents", "zh-CN": "已配置智能体" },

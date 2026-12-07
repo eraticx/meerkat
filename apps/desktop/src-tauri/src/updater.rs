@@ -4,7 +4,7 @@ use crate::backend;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, AppHandle, State};
-use tauri_plugin_updater::{Update, Updater, UpdaterExt};
+use tauri_plugin_updater::{Error as UpdaterError, Update, Updater, UpdaterExt};
 
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/eraticx/meerkat/releases/latest";
 const RELEASE_TAG_URL: &str = "https://github.com/eraticx/meerkat/releases/tag";
@@ -38,6 +38,46 @@ pub(crate) struct UpdateDownloadProgress {
     total: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum UpdateDownloadErrorCode {
+    NotConfigured,
+    PackageUnavailable,
+    VerificationFailed,
+    DownloadFailed,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UpdateDownloadError {
+    code: UpdateDownloadErrorCode,
+    message: String,
+}
+
+impl UpdateDownloadError {
+    fn new(code: UpdateDownloadErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn from_updater_error(error: UpdaterError) -> Self {
+        let code = match &error {
+            UpdaterError::ReleaseNotFound
+            | UpdaterError::TargetNotFound(_)
+            | UpdaterError::TargetsNotFound(_)
+            | UpdaterError::UnsupportedArch
+            | UpdaterError::UnsupportedOs => UpdateDownloadErrorCode::PackageUnavailable,
+            UpdaterError::Minisign(_)
+            | UpdaterError::Base64(_)
+            | UpdaterError::SignatureUtf8(_) => UpdateDownloadErrorCode::VerificationFailed,
+            _ => UpdateDownloadErrorCode::DownloadFailed,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
 /// Returns the latest stable GitHub tag only when it is newer than the packaged app version.
 /// Unavailable releases, invalid tags and HTTP failures are reported as errors.
 #[tauri::command]
@@ -46,10 +86,14 @@ pub(crate) async fn check_update(
     manager: State<'_, UpdateManager>,
 ) -> Result<Option<String>, String> {
     let _operation = manager.operation.lock().await;
-    let release = fetch_latest_release()
-        .await
-        .map_err(|error| error.to_string())?;
-    let version = parse_release_tag(&release.tag_name).map_err(|error| error.to_string())?;
+    let release = fetch_latest_release().await.map_err(|error| {
+        eprintln!("[meerkat] 检查更新失败: {error}");
+        error.to_string()
+    })?;
+    let version = parse_release_tag(&release.tag_name).map_err(|error| {
+        eprintln!("[meerkat] 解析最新版本标签失败: {error}");
+        error.to_string()
+    })?;
     let is_newer =
         version.pre.is_empty() && version.cmp_precedence(&app.package_info().version).is_gt();
     let tag = is_newer.then_some(release.tag_name);
@@ -69,48 +113,88 @@ pub(crate) async fn check_update(
 }
 
 /// Downloads the update for the checked release and verifies it against the embedded public key.
+///
+/// Returns structured error codes so the UI can distinguish unconfigured builds, missing platform
+/// packages, signature verification failures, and retryable download failures.
 #[tauri::command]
 pub(crate) async fn download_update(
     app: AppHandle,
     manager: State<'_, UpdateManager>,
     tag: String,
     on_progress: Channel<UpdateDownloadProgress>,
-) -> Result<(), String> {
+) -> Result<(), UpdateDownloadError> {
     let _operation = manager.operation.lock().await;
     let is_candidate = manager
         .candidate
         .lock()
-        .map_err(|_| "更新状态不可用。".to_owned())?
+        .map_err(|_| {
+            UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
+        })?
         .as_deref()
         == Some(tag.as_str());
     if !is_candidate {
-        return Err("此更新已不再是当前候选，请重新检查更新。".to_owned());
+        return Err(UpdateDownloadError::new(
+            UpdateDownloadErrorCode::DownloadFailed,
+            "此更新已不再是当前候选，请重新检查更新。",
+        ));
     }
     if manager
         .downloaded
         .lock()
-        .map_err(|_| "更新状态不可用。".to_owned())?
+        .map_err(|_| {
+            UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
+        })?
         .as_ref()
         .is_some_and(|downloaded| downloaded.tag == tag)
     {
         return Ok(());
     }
 
-    let checked_version = parse_release_tag(&tag).map_err(|error| error.to_string())?;
+    let checked_version = parse_release_tag(&tag).map_err(|error| {
+        UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, error.to_string())
+    })?;
     if !checked_version.pre.is_empty() {
-        return Err("不支持安装预发布版本。".to_owned());
+        return Err(UpdateDownloadError::new(
+            UpdateDownloadErrorCode::PackageUnavailable,
+            "不支持安装预发布版本。",
+        ));
     }
-    let updater = build_updater(&app, &tag)?;
+    let updater = build_updater(&app, &tag).inspect_err(|error| {
+        eprintln!(
+            "[meerkat] 初始化自动更新器失败 ({tag}, {:?}): {}",
+            error.code, error.message
+        );
+    })?;
     let update = updater
         .check()
         .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "此版本没有可用于当前系统的签名更新包。".to_owned())?;
-    let announced_version =
-        parse_release_tag(&update.version).map_err(|error| error.to_string())?;
-    let checked_version = parse_release_tag(&tag).map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            let download_error = UpdateDownloadError::from_updater_error(error);
+            eprintln!(
+                "[meerkat] 获取更新清单失败 ({tag}, {:?}): {}",
+                download_error.code, download_error.message
+            );
+            download_error
+        })?
+        .ok_or_else(|| {
+            eprintln!("[meerkat] 目标版本未提供适用于当前系统的签名更新包 ({tag})");
+            UpdateDownloadError::new(
+                UpdateDownloadErrorCode::PackageUnavailable,
+                "此版本没有可用于当前系统的签名更新包。",
+            )
+        })?;
+    let announced_version = parse_release_tag(&update.version).map_err(|error| {
+        UpdateDownloadError::new(
+            UpdateDownloadErrorCode::VerificationFailed,
+            error.to_string(),
+        )
+    })?;
     if announced_version != checked_version || !announced_version.pre.is_empty() {
-        return Err("签名更新包与检查到的版本不一致，请重新检查更新。".to_owned());
+        eprintln!("[meerkat] 更新清单版本与检查结果不一致 ({tag})");
+        return Err(UpdateDownloadError::new(
+            UpdateDownloadErrorCode::VerificationFailed,
+            "签名更新包与检查到的版本不一致，请重新检查更新。",
+        ));
     }
 
     let mut downloaded = 0_u64;
@@ -127,20 +211,25 @@ pub(crate) async fn download_update(
             || {},
         )
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            let download_error = UpdateDownloadError::from_updater_error(error);
+            eprintln!(
+                "[meerkat] 下载或验签更新包失败 ({tag}, {:?}): {}",
+                download_error.code, download_error.message
+            );
+            download_error
+        })?;
 
-    *manager
-        .downloaded
-        .lock()
-        .map_err(|_| "更新状态不可用。".to_owned())? =
-        Some(DownloadedUpdate { tag, update, bytes });
+    *manager.downloaded.lock().map_err(|_| {
+        UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
+    })? = Some(DownloadedUpdate { tag, update, bytes });
     Ok(())
 }
 
 /// Installs only a previously downloaded and verified package, then restarts the desktop app.
 #[tauri::command]
 pub(crate) async fn install_update(
-    _app: AppHandle,
+    app: AppHandle,
     manager: State<'_, UpdateManager>,
     tag: String,
 ) -> Result<(), String> {
@@ -159,7 +248,18 @@ pub(crate) async fn install_update(
         pending.take().expect("checked downloaded update")
     };
 
-    if let Err(error) = downloaded.update.install(&downloaded.bytes) {
+    let (downloaded, install_result) = tauri::async_runtime::spawn_blocking(move || {
+        let result = downloaded.update.install(&downloaded.bytes);
+        (downloaded, result)
+    })
+    .await
+    .map_err(|error| {
+        eprintln!("[meerkat] 安装更新任务异常中止 ({tag}): {error}");
+        "安装更新失败，请重试或手动下载。".to_owned()
+    })?;
+
+    if let Err(error) = install_result {
+        eprintln!("[meerkat] 安装更新失败 ({tag}): {error}");
         *manager
             .downloaded
             .lock()
@@ -168,7 +268,9 @@ pub(crate) async fn install_update(
     }
 
     #[cfg(not(target_os = "windows"))]
-    _app.request_restart();
+    app.request_restart();
+    #[cfg(target_os = "windows")]
+    let _ = app;
 
     Ok(())
 }
@@ -180,25 +282,36 @@ pub(crate) fn open_update_release(tag: String) -> Result<(), String> {
     open::that_detached(format!("{RELEASE_TAG_URL}/{tag}")).map_err(|error| error.to_string())
 }
 
-fn build_updater(app: &AppHandle, tag: &str) -> Result<Updater, String> {
+fn build_updater(app: &AppHandle, tag: &str) -> Result<Updater, UpdateDownloadError> {
     let public_key = UPDATER_PUBLIC_KEY
         .map(str::trim)
         .filter(|key| !key.is_empty())
-        .ok_or_else(|| "应用尚未配置自动更新签名密钥。".to_owned())?;
+        .ok_or_else(|| {
+            UpdateDownloadError::new(
+                UpdateDownloadErrorCode::NotConfigured,
+                "应用尚未配置自动更新签名密钥。",
+            )
+        })?;
     let backend_app = app.clone();
     let endpoint = reqwest::Url::parse(&format!(
         "https://github.com/eraticx/meerkat/releases/download/{tag}/latest.json"
     ))
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| {
+        UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, error.to_string())
+    })?;
 
     app.updater_builder()
         .pubkey(public_key)
         .endpoints(vec![endpoint])
-        .map_err(|error| error.to_string())?
+        .map_err(UpdateDownloadError::from_updater_error)?
         .timeout(UPDATE_DOWNLOAD_TIMEOUT)
-        .on_before_exit(move || backend::shutdown_before_update(&backend_app))
+        .on_before_exit(move || {
+            // 保留 Tauri updater 默认退出清理，避免 Windows 安装前遗留插件或托盘状态。
+            backend::shutdown_before_update(&backend_app);
+            backend_app.cleanup_before_exit();
+        })
         .build()
-        .map_err(|error| error.to_string())
+        .map_err(UpdateDownloadError::from_updater_error)
 }
 
 async fn fetch_latest_release() -> reqwest::Result<GitHubRelease> {

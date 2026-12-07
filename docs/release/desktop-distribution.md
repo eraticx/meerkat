@@ -54,13 +54,19 @@ pnpm version:set 0.1.5
 
 macOS 使用 `.app.tar.gz` 更新包就地替换应用 bundle，并通过 Tauri 重启流程重新启动；Windows 使用已签名的 NSIS `.exe` 更新包，点击安装后会先按 Backend 生命周期请求并等待 Backend 退出，再启动 NSIS 安装器。安装器会退出应用并按安装模式重新启动应用。
 
-若版本没有匹配当前平台的签名产物、网络或验签失败，关于页保留重试与前往 GitHub release 的手动回退，不安装未验签的文件。首个包含 updater 的版本仍需先手动安装；之后客户端才会应用内更新。updater 资源签名与 Apple Developer ID 签名、公证及 Windows Authenticode 不同，不能消除 Gatekeeper/SmartScreen 提示。
+若当前安装包未配置更新公钥、目标版本没有匹配当前平台的签名产物，或网络与验签失败，关于页会区分具体原因并保留前往 GitHub release 的手动回退（可重试场景同时提供重试），不安装未验签的文件。首个包含 updater 公钥的版本仍需先手动安装；之后客户端才会应用内更新。updater 资源签名与 Apple Developer ID 签名、公证及 Windows Authenticode 不同，不能消除 Gatekeeper/SmartScreen 提示。
 
 ### 更新签名配置
 
-生成 Tauri updater 公私钥后，发布维护者只在受保护的 GitHub Actions secret 中保存 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，并将配套公钥设置为仓库/组织 Actions variable `TAURI_UPDATER_PUBLIC_KEY`。私钥不得写入仓库、配置文件或工作流输出。发布工作流要求私钥和公钥同时存在或同时缺省；只配置其中之一时立即失败。没有配置时仍发布原来的 `.dmg` 与 `.exe` 手动安装包，不生成更新清单。
+生成 Tauri updater 公私钥可使用：
 
-配置完整时，两个原生构建各自生成 Tauri 更新 bundle 与签名。macOS 构建命令在启用更新签名时追加 `app` bundle target，因为 tauri-bundler 仅在构建目标包含 `app` 时归档 `.app.tar.gz`；只构建 `dmg` 不会产出更新包。macOS ARM64 和 Windows x64 更新资源在合并后由发行脚本校验，并生成带固定 release tag URL 的 `latest.json`；只有确认两个平台资源及签名都齐全才上传清单。
+```bash
+pnpm --filter @meerkat/desktop exec tauri signer generate -w ~/.tauri/meerkat.key
+```
+
+生成后，发布维护者只在受保护的 GitHub Actions secret 中保存私钥内容 `TAURI_SIGNING_PRIVATE_KEY`（以及如设置了密码时的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），并将配套 `.pub` 公钥内容设置为仓库/组织 Actions variable `TAURI_UPDATER_PUBLIC_KEY`。私钥不得写入仓库、配置文件或工作流输出。发布工作流要求私钥和公钥同时存在或同时缺省；只配置其中之一时立即失败。没有配置时仍发布原来的 `.dmg` 与 `.exe` 手动安装包，不生成更新清单。
+
+配置完整时，工作流会在构建前通过 `apps/desktop/scripts/create-updater-config.mjs` 校验 `TAURI_UPDATER_PUBLIC_KEY` 并生成临时 Tauri 覆盖配置（合并 `createUpdaterArtifacts: true` 与 `plugins.updater.pubkey`），再由两个原生构建各自生成 Tauri 更新 bundle 与签名。macOS 构建命令在启用更新签名时追加 `app` bundle target，因为 tauri-bundler 仅在构建目标包含 `app` 时归档 `.app.tar.gz`；只构建 `dmg` 不会产出更新包。macOS ARM64 和 Windows x64 更新资源在合并后由发行脚本校验，并生成带固定 release tag URL 的 `latest.json`；只有确认两个平台资源及签名都齐全才上传清单。
 
 ## 构建前提
 
