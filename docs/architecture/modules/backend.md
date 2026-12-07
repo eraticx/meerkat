@@ -40,4 +40,4 @@ SessionStreamHub 将原生追加转交给引用发布器，不编码完整 Entry
 
 HTTP 开放前按活动 Run 和未完成调用的条件索引处理恢复候选；补结果、停止标记或活动图片请求结论时加载短期内存 Pi，捕获器处理完成即释放，不初始化模型或工具。原生结果必须匹配原 Assistant 的合法尾部分支，失败 Assistant 与根恢复批次一起提交；其他分支的持久叶子在每次正文事务中保留。重启取消未决审批和问答，以 BACKEND_RESTARTED 记录原因。无 Run 的 receiving 留待会话 Host 首次加载时对账，缺少原始输入时收口 not_accepted 并保留来源预留；活动图片 Run 的请求修复与原叶子同批提交，必要未执行结论在工具修复后、Run 终态前保存。0032 移除 Session 图片接收投影、条件索引及原生追加触发器。普通启动不重复扫描历史接收或全部历史事件核对外键，完整校验仅在 Schema 变更和升级核对执行。
 
-Trace 使用独立 OTel 管线与观测库，重启不补造未结束观察，见 [Trace 架构](../tracing.md)。MCP 有效结构化结果以带版本的 `details.meerkatMcpResult` 副本进入历史，图片转为附件引用；子结果长期保存在 Custom Entry，实时输出保持 Pi schema。关闭时停止模型和工具，等待在途回调及已受理持久化收口，关闭 MCP、HTTP 和观测 Worker，最后关闭业务 SQLite 并释放数据根锁。
+Trace 使用独立 OTel 管线与观测库，重启不补造未结束观察，见 [Trace 架构](../tracing.md)。MCP 有效结构化结果以带版本的 `details.meerkatMcpResult` 副本进入历史，图片转为附件引用；子结果长期保存在 Custom Entry，实时输出保持 Pi schema。关闭时停止模型和工具，等待在途回调及已受理持久化收口，关闭 MCP、HTTP 和观测 Worker，然后关闭业务 SQLite 并释放数据根锁。运行日志目录由写入器异步准备。进程退出前，日志排空与句柄关闭共享 200 ms 期限。详见[运行日志架构](../runtime-logging.md)。

@@ -5,8 +5,6 @@ export interface MeerkatPaths {
   rootDirectory: string;
   /** Optional environment-wide Agent instructions applied to every Session. */
   globalAgentsFile: string;
-  /** Directory containing bounded Backend runtime logs. */
-  logsDirectory: string;
   /** Current plain-text runtime log; numbered siblings are bounded rotation backups. */
   runtimeLogFile: string;
   defaultWorkspaceDirectory: string;
@@ -41,7 +39,6 @@ export function resolveMeerkatPaths(rootDirectory: string): MeerkatPaths {
   return {
     rootDirectory,
     globalAgentsFile: join(rootDirectory, "AGENTS.md"),
-    logsDirectory: join(rootDirectory, "logs"),
     runtimeLogFile: join(rootDirectory, "logs", "meerkat.log"),
     defaultWorkspaceDirectory: join(rootDirectory, "default-workspace"),
     projectWorkspaceDirectory: join(rootDirectory, "project-workspace"),

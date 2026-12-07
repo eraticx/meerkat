@@ -5,6 +5,7 @@ import type { SessionTrace, TraceSpan, TelemetryStatus } from "@meerkat/protocol
 import { formatDate, formatNumber, t, useTranslation } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { TraceSpanItem, spanDepth, formatDuration } from "./session-trace-span";
+import { traceFailureKindLabel, traceFailureStageLabel } from "./trace-diagnostics";
 
 /** Shows recent runs as an execution record; failed loads do not imply an empty history. */
 export function TraceSidebar({
@@ -186,6 +187,15 @@ function TraceItem({
     }
   };
   const outcome = root?.attributes["meerkat.operation.outcome"];
+  const failureStage = traceFailureStageLabel(root?.attributes["meerkat.error.stage"]);
+  const failureKind = traceFailureKindLabel(root?.attributes["meerkat.error.kind"]);
+  const errorType = root?.attributes["meerkat.error.type"];
+  const errorCode = root?.attributes["meerkat.error.detail_code"];
+  const providerStatus = root?.attributes["meerkat.error.provider_status"];
+  const providerCode = root?.attributes["meerkat.error.provider_code"];
+  const providerParameter = root?.attributes["meerkat.error.provider_parameter"];
+  const runId = root?.attributes["meerkat.run.id"];
+  const finalization = root?.attributes["meerkat.run.finalization"];
   return (
     <details className="group/run border-b last:border-b-0" open={recent ? true : undefined}>
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
@@ -236,8 +246,40 @@ function TraceItem({
             {t("缺少根记录，无法确认本次操作结果")}
           </p>
         ) : null}
-        {root?.status.message ? (
-          <p className="px-4 pb-2 text-xs text-destructive">{root.status.message}</p>
+        {root?.status.code === "ERROR" ? (
+          <div className="mx-4 mb-2 space-y-1 rounded border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            {root.status.message ? <p className="font-mono">{root.status.message}</p> : null}
+            {failureStage ? <p>{t("失败阶段：{stage}", { stage: failureStage })}</p> : null}
+            {failureKind ? <p>{failureKind}</p> : null}
+            {typeof errorType === "string" ? (
+              <p>{t("错误类型：{type}", { type: errorType })}</p>
+            ) : null}
+            {typeof errorCode === "string" ? (
+              <p>{t("错误代码：{code}", { code: errorCode })}</p>
+            ) : null}
+            {typeof providerStatus === "number" ? (
+              <p>{t("上游 HTTP 状态：{status}", { status: providerStatus })}</p>
+            ) : null}
+            {typeof providerCode === "string" ? (
+              <p>{t("上游错误：{code}", { code: providerCode })}</p>
+            ) : null}
+            {typeof providerParameter === "string" ? (
+              <p>{t("上游参数：{parameter}", { parameter: providerParameter })}</p>
+            ) : null}
+            {typeof runId === "string" ? <p>{t("Run ID：{id}", { id: runId })}</p> : null}
+            {finalization === "pending_recovery" ? (
+              <p>{t("运行状态待恢复，将在会话恢复后处理")}</p>
+            ) : null}
+            {finalization === "failed" ? <p>{t("Run收尾失败")}</p> : null}
+            {!failureStage &&
+            !failureKind &&
+            typeof errorType !== "string" &&
+            typeof errorCode !== "string" &&
+            typeof providerStatus !== "number" &&
+            typeof providerCode !== "string" ? (
+              <p>{t("该执行记录没有详细失败诊断")}</p>
+            ) : null}
+          </div>
         ) : null}
         {steps.length === 0 ? (
           <p className="px-4 py-3 text-xs text-muted-foreground">{t("暂无步骤")}</p>

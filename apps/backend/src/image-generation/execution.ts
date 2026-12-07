@@ -11,7 +11,9 @@ import type { AttachmentService } from "../attachment/service.js";
 import type { ImageGenerationModels } from "./models.js";
 import { MAX_IMAGE_INPUT_BYTES, MAX_IMAGE_OUTPUT_BYTES } from "./models.js";
 import { ImageOutputValidationError, validateImageBytes } from "./image-bytes.js";
-import { logRuntimeError } from "../logging.js";
+import { getLogger } from "../logging.js";
+
+const log = getLogger("image.execution");
 
 export interface ImageSingleExecutionContext {
   readonly sessionId: string;
@@ -147,13 +149,16 @@ export async function executeSingleImageGeneration(
     };
   }
   item.elapsedMs = Date.now() - started;
-  if (item.failure)
-    logRuntimeError("Image generation item failed", {
+  if (item.failure && !signal?.aborted && item.failure.code !== "ABORTED")
+    log.error("Image generation item failed", {
       sessionId: context.sessionId,
       invocationId: context.invocationId,
       stage: item.failure.stage,
       errorCode: item.failure.code,
       httpStatus: item.failure.httpStatus,
+      outcome: item.state,
+      reasonCode: item.reasonCode,
+      elapsedMs: item.elapsedMs,
     });
   return imageSingleResultSchema.parse({
     type: "meerkat.image-result.v1",

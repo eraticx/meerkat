@@ -7,7 +7,9 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { hrTime } from "@opentelemetry/core";
 import type { TraceAttributes } from "@meerkat/protocol";
 import type { TelemetryService, TelemetrySpanHandle } from "../../telemetry/service.js";
+import type { RunFailureStage } from "../execution/run-failure.js";
 import type { ModelCallMeasurement } from "./model-call-monitor.js";
+import { modelRequestDiagnostics } from "../../model/request-diagnostics.js";
 import { declaredToolCallMessageId } from "../tools/tool-call-identity.js";
 
 /** 将真实 Pi 边界投影为 SDK Span；内容仅保留 Pi 引用，观测不参与执行控制。 */
@@ -17,6 +19,11 @@ export class TraceCollector {
   private model: TelemetrySpanHandle | null = null;
   private compaction: TelemetrySpanHandle | null = null;
   private linkedUser = false;
+  private lastAssistantStopReason: string | null = null;
+  private toolStartedSinceModel = false;
+  private failureRecorded = false;
+  private modelDiagnostics: TraceAttributes = {};
+  private runId: string | null = null;
   private readonly tools = new Map<string, TelemetrySpanHandle>();
   private readonly toolEntries = new Map<string, string>();
   private readonly pendingModels = new Map<
@@ -45,6 +52,9 @@ export class TraceCollector {
 
   /** 真实普通模型流开始；每次 Pi 暴露的调用单独记录，不推测供应商内部重试。 */
   public runModelCall<T>(call: () => T): T {
+    this.lastAssistantStopReason = null;
+    this.toolStartedSinceModel = false;
+    this.modelDiagnostics = {};
     this.model?.end("ERROR", "MODEL_END_MISSING");
     this.model = this.start(
       "pi.model",
@@ -66,8 +76,32 @@ export class TraceCollector {
         this.agent?.end();
         this.agent = null;
         break;
+      case "message_update": {
+        const update = event.assistantMessageEvent;
+        if (update.type === "error") {
+          const diagnostics = modelRequestDiagnostics(update.error.errorMessage);
+          this.modelDiagnostics = {
+            ...(diagnostics.providerStatusCode !== undefined
+              ? { "meerkat.error.provider_status": diagnostics.providerStatusCode }
+              : {}),
+            ...(diagnostics.providerErrorCode
+              ? { "meerkat.error.provider_code": diagnostics.providerErrorCode }
+              : {}),
+            ...(diagnostics.providerErrorParameter
+              ? { "meerkat.error.provider_parameter": diagnostics.providerErrorParameter }
+              : {}),
+          };
+          if (Object.keys(this.modelDiagnostics).length) {
+            this.model?.setAttributes(this.modelDiagnostics);
+            this.root.addEvent("model.request.error", this.modelDiagnostics);
+          }
+        }
+        break;
+      }
       case "message_end":
         if (event.message.role === "assistant" && this.model) {
+          this.lastAssistantStopReason = event.message.stopReason;
+          this.toolStartedSinceModel = false;
           const span = this.model;
           const usage = event.message.usage;
           const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
@@ -96,11 +130,20 @@ export class TraceCollector {
               ? { "meerkat.model.output_tokens": measurement.outputTokens }
               : {}),
           });
+          if (event.message.stopReason === "error") {
+            span.setAttributes({
+              "meerkat.error.stage": "model_output",
+              "meerkat.error.type": "ModelResponseError",
+              "meerkat.error.kind": "CODED_ERROR",
+              "meerkat.error.detail_code": "MODEL_FAILED",
+            });
+          }
           this.pendingModels.set(event.message, { span, time: hrTime() });
           this.model = null;
         }
         break;
       case "tool_execution_start": {
+        this.toolStartedSinceModel = true;
         const entryId =
           (event.parentToolCallId ? this.toolEntries.get(event.parentToolCallId) : undefined) ??
           declaredToolCallMessageId(this.manager(), event.toolCallId);
@@ -124,12 +167,18 @@ export class TraceCollector {
         );
         break;
       }
-      case "tool_execution_end":
-        this.tools
-          .get(event.toolCallId)
-          ?.end(event.isError ? "ERROR" : "UNSET", event.isError ? "TOOL_FAILED" : undefined);
+      case "tool_execution_end": {
+        const span = this.tools.get(event.toolCallId);
+        if (event.isError)
+          span?.setAttributes({
+            "meerkat.error.stage": "tool_execution",
+            "meerkat.error.kind": "CODED_ERROR",
+            "meerkat.error.detail_code": "TOOL_FAILED",
+          });
+        span?.end(event.isError ? "ERROR" : "UNSET", event.isError ? "TOOL_FAILED" : undefined);
         this.tools.delete(event.toolCallId);
         break;
+      }
       case "compaction_start":
         this.compaction = this.start("pi.compaction", this.root, {
           "meerkat.compaction.reason": event.reason,
@@ -176,6 +225,64 @@ export class TraceCollector {
     }
   }
 
+  /** Associates the current Run for diagnostics without exposing model or tool contents. */
+  public setRunId(runId: string): void {
+    this.runId = runId;
+    this.root.setAttributes({ "meerkat.run.id": runId });
+  }
+
+  /** Records bounded failure identity and stage; raw exception messages and stacks are omitted. */
+  public recordFailure(error: unknown, stage: RunFailureStage, runId?: string): void {
+    this.failureRecorded = true;
+    const candidateName = errorField(error, "name") ?? "UnknownError";
+    const errorType =
+      typeof candidateName === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/u.test(candidateName)
+        ? candidateName
+        : "UnknownError";
+    const code = errorField(error, "code");
+    const detailCode =
+      typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(code)
+        ? code
+        : typeof code === "number" && Number.isSafeInteger(code)
+          ? String(code)
+          : undefined;
+    const associatedRunId = runId ?? this.runId;
+    const attributes: TraceAttributes = {
+      "meerkat.error.stage": stage,
+      "meerkat.error.type": errorType,
+      "meerkat.error.kind":
+        stage === "tool_dispatch" &&
+        this.lastAssistantStopReason === "toolUse" &&
+        !this.toolStartedSinceModel
+          ? "TOOL_DISPATCH_NOT_STARTED"
+          : detailCode
+            ? "CODED_ERROR"
+            : "UNCLASSIFIED",
+      ...(detailCode ? { "meerkat.error.detail_code": detailCode } : {}),
+      ...(stage === "model_output" && this.lastAssistantStopReason === "error"
+        ? this.modelDiagnostics
+        : {}),
+      ...(associatedRunId ? { "meerkat.run.id": associatedRunId } : {}),
+    };
+    this.root.setAttributes(attributes);
+    this.root.addEvent("operation.failure", attributes);
+    const activeTool = this.tools.size === 1 ? this.tools.values().next().value : null;
+    const affected =
+      stage === "tool_execution"
+        ? activeTool
+        : stage === "model_dispatch" || stage === "model_output"
+          ? this.model
+          : null;
+    affected?.setAttributes(attributes);
+  }
+
+  /** Exposes durable Run closure state without changing recovery semantics. */
+  public setRunFinalization(
+    state: "committed" | "pending_recovery" | "failed" | "not_applicable",
+  ): void {
+    this.root.setAttributes({ "meerkat.run.finalization": state });
+  }
+
   public extensionError(error: { extensionPath: string; event: string; error: string }): void {
     this.root.addEvent("extension_error", {
       "meerkat.extension.event": error.event,
@@ -203,6 +310,16 @@ export class TraceCollector {
 
   /** 正常结束、实际失败和预期取消分别表达；重启不重开或补造历史 Span。 */
   public finish(outcome: "completed" | "error" | "interrupted"): void {
+    if (outcome === "error" && !this.failureRecorded) {
+      const modelFailed = this.lastAssistantStopReason === "error";
+      this.recordFailure(
+        {
+          name: modelFailed ? "ModelResponseError" : "Error",
+          ...(modelFailed ? { code: "MODEL_FAILED" } : {}),
+        },
+        modelFailed ? "model_output" : "runtime_event",
+      );
+    }
     for (const [message, pending] of this.pendingModels)
       pending.span.end(
         message.stopReason === "error" ? "ERROR" : "UNSET",
@@ -233,5 +350,20 @@ export class TraceCollector {
       kind,
       attributes: { ...this.attributes, ...attributes },
     });
+  }
+}
+
+/** Read only data properties; unknown exceptions must not execute getters or escape observation. */
+function errorField(error: unknown, key: "name" | "code"): unknown {
+  if (!error || typeof error !== "object") return key === "name" ? "NonErrorThrow" : undefined;
+  try {
+    return (
+      Object.getOwnPropertyDescriptor(error, key)?.value ??
+      (key === "name"
+        ? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(error), key)?.value
+        : undefined)
+    );
+  } catch {
+    return undefined;
   }
 }

@@ -33,7 +33,6 @@ export async function initializeMeerkatStorage(rootDirectory: string): Promise<M
         paths.skillsDirectory,
         paths.piAgentDirectory,
         paths.sessionsDirectory,
-        paths.logsDirectory,
         paths.databaseDirectory,
       ].map((directory) => mkdir(directory, { recursive: true, mode: 0o700 })),
     );

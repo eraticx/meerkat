@@ -2,16 +2,23 @@ import { attachmentIdFromText, IMAGE_REQUEST_INTENT } from "@meerkat/protocol";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { QuotedUserMessage, RunAcceptance, RunHandle } from "@meerkat/protocol";
+import { ZodError } from "zod";
 
 import { SessionMessageReplacementError } from "../errors.js";
 import { ApiServiceError } from "../../server/errors.js";
+import { getLogger } from "../../logging.js";
+import type { HostOperation } from "../host/host-operation.js";
 import type { SessionHostOptions } from "../host/host-types.js";
 import { validateSlashMcp } from "../tools/slash-mcp-activation.js";
 import type { UserQuoteBindings } from "../host/user-quote-bindings.js";
 import { isPlanInvocation, writeSessionMode } from "../planning/planning.js";
 import { sessionEntry, sessionBranch } from "../history/session-history.js";
 
+const log = getLogger("session.run");
+
 interface AcceptedPromptOptions<T> {
+  readonly sessionId: string;
+  readonly operation: HostOperation;
   readonly runExclusive: (task: () => Promise<void>) => Promise<void>;
   readonly before?: () => Promise<void>;
   readonly prepare?: () => Promise<void>;
@@ -32,40 +39,50 @@ export interface MessageReplacementPreparation {
  * @param options - Runtime hooks, optional branch preparation and settlement callback.
  * @returns 接受时的回执，执行继续持有 Host 锁；接受前失败则拒绝，已提交的准备记录保留。
  */
-export function startAcceptedPrompt<T = void>(options: AcceptedPromptOptions<T>): Promise<T> {
-  let accepted = false;
+export function startAcceptedPrompt<T extends { run: RunHandle | null }>(
+  options: AcceptedPromptOptions<T>,
+): Promise<T> {
+  let receipt: T | null = null;
   let resolveAcceptance: (result: T) => void = () => undefined;
   let rejectAcceptance: (error: unknown) => void = () => undefined;
   const acceptance = new Promise<T>((resolve, reject) => {
     resolveAcceptance = resolve;
     rejectAcceptance = reject;
   });
-  const operation = options.runExclusive(async () => {
-    try {
+  const operation = options.runExclusive(() =>
+    options.operation.withPostExecution(async () => {
       await options.before?.();
       await options.prepare?.();
       await options.prompt((result) => {
-        if (accepted) return;
-        accepted = true;
+        if (receipt) return;
+        receipt = result;
+        options.operation.publishReceipt();
         resolveAcceptance(result);
       });
-    } finally {
-      await options.after?.();
-    }
-  });
+    }, options.after),
+  );
   void operation
     .then(
       () => {
-        if (!accepted) {
-          rejectAcceptance(new Error("Pi did not accept the prompt."));
-        }
+        if (!receipt) rejectAcceptance(new Error("Pi did not accept the prompt."));
       },
       (error: unknown) => {
-        if (!accepted) rejectAcceptance(error);
+        // Host owns failures after the receipt has been published.
+        if (!receipt) rejectAcceptance(error);
       },
     )
     .then(options.onSettled)
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      const issues = error instanceof ZodError ? error.issues : undefined;
+      log.error("Prompt settlement callback failed", {
+        sessionId: options.sessionId,
+        runId: receipt?.run?.id,
+        stage: "settled_callback",
+        errorCode: error instanceof ApiServiceError ? error.code : undefined,
+        issueCount: issues?.length,
+        issueCodes: issues?.slice(0, 8).map(({ code }) => code),
+      });
+    });
   return acceptance;
 }
 
@@ -74,6 +91,7 @@ interface SessionPromptOptions {
   readonly images: ImageContent[];
   readonly quoted?: QuotedUserMessage | undefined;
   readonly quotes: UserQuoteBindings;
+  readonly operation: HostOperation;
   readonly session: () => AgentSession;
   readonly isAborted: () => boolean;
   readonly runExclusive: (task: () => Promise<void>) => Promise<void>;
@@ -95,6 +113,8 @@ interface SessionPromptOptions {
 export function startSessionPrompt(options: SessionPromptOptions): Promise<RunAcceptance> {
   let cancelQuote: () => void = () => undefined;
   return startAcceptedPrompt<RunAcceptance>({
+    sessionId: options.session().sessionId,
+    operation: options.operation,
     runExclusive: options.runExclusive,
     before: async () => {
       const mcp = options.mcp;

@@ -1,15 +1,13 @@
 import type { Context, Message } from "@earendil-works/pi-ai";
 
-import type { SessionModel } from "@meerkat/protocol";
+import { configuredModelIdSchema, type SessionModel } from "@meerkat/protocol";
 
-import { logRuntimeError } from "../../logging.js";
+import { getLogger } from "../../logging.js";
 import { auxiliaryGenerationOptions } from "../../model/auxiliary-generation.js";
-import {
-  modelRequestDiagnostics,
-  type ModelRequestDiagnostics,
-} from "../../model/request-diagnostics.js";
+import { modelRequestHttpStatus } from "../../model/request-diagnostics.js";
 import type { SessionModelRuntime } from "./model-runtime.js";
 
+const log = getLogger("session.title");
 const MAX_SOURCE_LENGTH = 4_000;
 const MAX_TITLE_LENGTH = 100;
 const MAX_HAN_TITLE_LENGTH = 50;
@@ -89,7 +87,7 @@ export async function generateSessionTitle(
 
     let generated = "";
     let streamFailed = false;
-    let diagnostics: ModelRequestDiagnostics = {};
+    let providerStatusCode: number | undefined;
     for await (const event of resolved.streamSimple(model, context, {
       signal: AbortSignal.timeout(TITLE_TIMEOUT_MS),
       ...auxiliaryGenerationOptions(model, TITLE_MAX_TOKENS),
@@ -97,7 +95,7 @@ export async function generateSessionTitle(
       if (event.type === "text_delta") generated += event.delta;
       else if (event.type === "error") {
         streamFailed = true;
-        diagnostics = modelRequestDiagnostics(event.error.errorMessage);
+        providerStatusCode = modelRequestHttpStatus(event.error.errorMessage);
       }
     }
     const title = parseGeneratedTitle(generated);
@@ -107,7 +105,7 @@ export async function generateSessionTitle(
         : generated.trim()
           ? "invalid-output"
           : "empty-output";
-      logTitleFailure(requestedSelection, failureReason, generated, diagnostics);
+      logTitleFailure(requestedSelection, failureReason, generated, providerStatusCode);
       return { title: fallbackTitle, failureReason };
     }
     return { title, failureReason: null };
@@ -116,7 +114,7 @@ export async function generateSessionTitle(
       requestedSelection,
       "request-failed",
       "",
-      modelRequestDiagnostics(error instanceof Error ? error.message : undefined),
+      modelRequestHttpStatus(error instanceof Error ? error.message : undefined),
     );
     return { title: fallbackTitle, failureReason: "request-failed" };
   }
@@ -124,15 +122,16 @@ export async function generateSessionTitle(
 
 function logTitleFailure(
   selection: SessionModel,
-  reason: string,
+  reason: NonNullable<SessionTitleGenerationResult["failureReason"]>,
   generated = "",
-  diagnostics: ModelRequestDiagnostics = {},
+  providerStatusCode?: number,
 ): void {
-  logRuntimeError("Session title generation failed", {
+  const modelId = configuredModelIdSchema.safeParse(selection.modelId);
+  log.error("Session title generation failed", {
     providerId: selection.provider,
-    modelId: selection.modelId,
+    modelId: modelId.success ? modelId.data : undefined,
     reason,
-    ...diagnostics,
+    providerStatusCode,
     outputLength: generated.length,
     outputLines: generated ? generated.split(/\r?\n/u).length : 0,
   });

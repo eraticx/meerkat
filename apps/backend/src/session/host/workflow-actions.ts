@@ -52,6 +52,7 @@ export class SessionWorkflowActions {
   public continueResponse(entryId: string): Promise<ContinueSessionResponse> {
     const options = this.options;
     return startAcceptedContinuation(entryId, {
+      operation: options.operation,
       runHandle: options.runHandle,
       runExclusive: (task) => options.operation.run("continue", task),
       prepare: options.rebuild,

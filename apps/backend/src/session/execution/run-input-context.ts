@@ -2,6 +2,20 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { CONTINUATION_ENTRY_TYPE, PLAN_EXECUTION_ENTRY_TYPE } from "@meerkat/protocol";
+import { ApiServiceError } from "../../server/errors.js";
+
+const MAX_PENDING_ENTRIES = 256;
+const MAX_PENDING_BYTES = 16 * 1024 * 1024;
+
+/** Throws STORAGE_BACKPRESSURE before staged input Entries exceed the write budget. */
+export function checkPendingEntryBudget(entries: readonly SessionEntry[]): void {
+  if (
+    entries.length > MAX_PENDING_ENTRIES ||
+    entries.reduce((size, entry) => size + Buffer.byteLength(JSON.stringify(entry)) * 3, 0) >
+      MAX_PENDING_BYTES
+  )
+    throw new ApiServiceError("STORAGE_BACKPRESSURE", "待提交原生消息超出会话写入预算。");
+}
 
 /** Only captured User, continuation and plan-execution inputs may begin or reopen an accepted Run. */
 export function isRunInput(entry: SessionEntry): boolean {
