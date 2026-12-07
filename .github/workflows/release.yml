@@ -106,9 +106,8 @@ jobs:
           cache: pnpm
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+        shell: bash
+        run: rustup toolchain install --no-self-update --target "${{ matrix.target }}"
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
