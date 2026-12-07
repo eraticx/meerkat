@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 
 const platforms = {
   "darwin-aarch64": "meerkat-macos-arm64.app.tar.gz",
-  "darwin-x86_64": "meerkat-macos-x64.app.tar.gz",
   "windows-x86_64": "meerkat-windows-x64-setup.exe",
 };
 
@@ -14,7 +13,7 @@ try {
   process.exitCode = 1;
 }
 
-/** Writes a manifest only after all three signed platform packages are present. */
+/** Writes a manifest only after all signed platform packages are present. */
 async function main() {
   const outputDirectory = resolve(process.argv[2] ?? "release-assets");
   const { version } = JSON.parse(
