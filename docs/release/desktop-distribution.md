@@ -43,7 +43,7 @@ pnpm version:set 0.1.5
 
 仓库通过 `.github/workflows/release.yml` 自动完成多平台原生构建与发版：
 
-- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）和 `windows-latest`（x64）两个原生 Runner 上并行构建 `.dmg` 与 NSIS `.exe` 安装包，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。如 tag 是 annotated tag，Release notes 会包含 tag 正文及 GitHub 自动生成的提交说明；检查附件与说明后点击 Publish 即可公开。
+- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）和 `windows-latest`（x64）两个原生 Runner 上并行构建安装包并统一重命名为 `Meerkat-<version>-darwin-arm64.dmg` 与 `Meerkat-<version>-win32-x64-setup.exe`，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。如 tag 是 annotated tag，Release notes 会包含 tag 正文及 GitHub 自动生成的提交说明；检查附件与说明后点击 Publish 即可公开。
 - **手动试跑**：在 GitHub Actions 页面的 **Release Desktop** 工作流中点击 **Run workflow**（`workflow_dispatch`），会完整执行校验与双平台构建，并将安装包上传为 Workflow Artifacts 供下载验证，不会创建 GitHub Release。
 
 ## 软件更新检查
@@ -66,7 +66,7 @@ pnpm --filter @meerkat/desktop exec tauri signer generate -w ~/.tauri/meerkat.ke
 
 生成后，发布维护者只在受保护的 GitHub Actions secret 中保存私钥内容 `TAURI_SIGNING_PRIVATE_KEY`（以及如设置了密码时的 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），并将配套 `.pub` 公钥内容设置为仓库/组织 Actions variable `TAURI_UPDATER_PUBLIC_KEY`。私钥不得写入仓库、配置文件或工作流输出。发布工作流要求私钥和公钥同时存在或同时缺省；只配置其中之一时立即失败。没有配置时仍发布原来的 `.dmg` 与 `.exe` 手动安装包，不生成更新清单。
 
-配置完整时，工作流会在构建前通过 `apps/desktop/scripts/create-updater-config.mjs` 校验 `TAURI_UPDATER_PUBLIC_KEY` 并生成临时 Tauri 覆盖配置（合并 `createUpdaterArtifacts: true` 与 `plugins.updater.pubkey`），再由两个原生构建各自生成 Tauri 更新 bundle 与签名。macOS 构建命令在启用更新签名时追加 `app` bundle target，因为 tauri-bundler 仅在构建目标包含 `app` 时归档 `.app.tar.gz`；只构建 `dmg` 不会产出更新包。macOS ARM64 和 Windows x64 更新资源在合并后由发行脚本校验，并生成带固定 release tag URL 的 `latest.json`；只有确认两个平台资源及签名都齐全才上传清单。
+配置完整时，工作流会在构建前通过 `apps/desktop/scripts/create-updater-config.mjs` 校验 `TAURI_UPDATER_PUBLIC_KEY` 并生成临时 Tauri 覆盖配置（合并 `createUpdaterArtifacts: true` 与 `plugins.updater.pubkey`），再由两个原生构建各自生成 Tauri 更新 bundle 与签名。macOS 构建命令在启用更新签名时追加 `app` bundle target，因为 tauri-bundler 仅在构建目标包含 `app` 时归档 `.app.tar.gz`；只构建 `dmg` 不会产出更新包。整理后的更新产物分别为 `meerkat-<version>-darwin-arm64.app.tar.gz`（及 `.sig`）和复用同名的 `Meerkat-<version>-win32-x64-setup.exe`（及 `.sig`）；合并后由发行脚本校验并生成带固定 release tag URL 的 `latest.json`，只有确认两个平台资源及签名都齐全才上传清单。
 
 ## 构建前提
 

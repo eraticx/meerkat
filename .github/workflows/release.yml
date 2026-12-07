@@ -63,7 +63,6 @@ jobs:
             command: pnpm tauri:build:macos:arm64
             # tauri-bundler 仅在 package_types 含 app 时生成 macOS 更新包。
             updater_args: --bundles app
-            bundle_glob: apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
             artifact_name: meerkat-macos-arm64
           - name: Windows x64
             os: windows-latest
@@ -72,7 +71,6 @@ jobs:
             command: pnpm tauri:build:windows:x64
             # NSIS 安装包本身即 updater 资源，无需追加 bundle target。
             updater_args: ""
-            bundle_glob: apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
             artifact_name: meerkat-windows-x64
     runs-on: ${{ matrix.os }}
     steps:
@@ -137,11 +135,19 @@ jobs:
             ${{ matrix.command }}
           fi
 
+      - name: Collect installer asset
+        shell: bash
+        run: >-
+          node apps/desktop/scripts/collect-installer-asset.mjs
+          ${{ matrix.update_platform }}
+          apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle
+          "$RUNNER_TEMP/meerkat-installer-assets"
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.bundle_glob }}
+          path: ${{ runner.temp }}/meerkat-installer-assets/*
           if-no-files-found: error
 
       - name: Collect signed updater assets
