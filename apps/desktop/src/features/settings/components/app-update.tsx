@@ -4,7 +4,9 @@ import { AppVersion } from "@/components/app-version";
 import { Button } from "@/components/ui/button";
 import {
   checkForAppUpdate,
+  getUpdateDownloadFailureMessage,
   installAppUpdate,
+  isRetryableUpdateFailure,
   openAppUpdateRelease,
   useAppUpdateStore,
 } from "@/lib/app-update";
@@ -19,6 +21,7 @@ export function AppUpdate() {
   const tag = "tag" in update ? update.tag : null;
   const ready = update.phase === "ready";
   const failedDownload = update.phase === "available" && update.downloadFailed;
+  const retryableDownloadFailure = failedDownload && isRetryableUpdateFailure(update.failureReason);
   const installFailed = update.phase === "ready" && update.installFailed;
   const percent =
     update.phase === "downloading" && update.total && update.total > 0
@@ -31,8 +34,8 @@ export function AppUpdate() {
         ? t("已是最新")
         : update.phase === "check-failed"
           ? t("检查更新失败，请稍后重试。")
-          : update.phase === "available" && update.downloadFailed
-            ? t("无法自动下载新版，可重试或手动下载。")
+          : failedDownload
+            ? getUpdateDownloadFailureMessage(update.failureReason)
             : update.phase === "downloading"
               ? percent === null
                 ? t("下载中")
@@ -74,7 +77,11 @@ export function AppUpdate() {
           onClick={() => void checkForAppUpdate()}
         >
           {busy ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-          {update.phase === "checking" ? t("检查中") : t("检查更新")}
+          {update.phase === "checking"
+            ? t("检查中")
+            : retryableDownloadFailure
+              ? t("重试")
+              : t("检查更新")}
         </Button>
         {ready && tag ? (
           <Button
@@ -88,22 +95,15 @@ export function AppUpdate() {
           </Button>
         ) : null}
         {tag && (failedDownload || installFailed) ? (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void checkForAppUpdate()}
-            >
-              <RefreshCw />
-              {t("重试")}
-            </Button>
-            <Button type="button" size="sm" onClick={() => void openAppUpdateRelease(tag)}>
-              <Download />
-              {t("前往 GitHub 下载")}
-            </Button>
-          </>
+          <Button
+            type="button"
+            size="sm"
+            variant={ready ? "outline" : "default"}
+            onClick={() => void openAppUpdateRelease(tag)}
+          >
+            <Download />
+            {t("前往 GitHub 下载")}
+          </Button>
         ) : null}
       </div>
     </div>

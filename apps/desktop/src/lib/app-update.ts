@@ -4,9 +4,17 @@ import { create } from "zustand";
 
 import { t } from "@/lib/i18n";
 
+export type UpdateDownloadFailureReason =
+  "not-configured" | "package-unavailable" | "verification-failed" | "download-failed";
+
 type AppUpdateState =
   | { phase: "idle" | "checking" | "current" | "check-failed" }
-  | { phase: "available"; tag: string; downloadFailed: boolean }
+  | {
+      phase: "available";
+      tag: string;
+      downloadFailed: boolean;
+      failureReason?: UpdateDownloadFailureReason;
+    }
   | { phase: "downloading"; tag: string; downloaded: number; total: number | null }
   | { phase: "ready"; tag: string; installFailed?: boolean }
   | { phase: "installing"; tag: string };
@@ -15,6 +23,53 @@ interface UpdateDownloadProgress {
   readonly tag: string;
   readonly downloaded: number;
   readonly total: number | null;
+}
+
+const VALID_FAILURE_REASONS: ReadonlySet<string> = new Set<UpdateDownloadFailureReason>([
+  "not-configured",
+  "package-unavailable",
+  "verification-failed",
+  "download-failed",
+]);
+
+/** Maps a structured download failure reason to its localized user-facing message. */
+export function getUpdateDownloadFailureMessage(
+  reason: UpdateDownloadFailureReason | undefined,
+): string {
+  switch (reason) {
+    case "not-configured":
+      return t("当前版本未启用自动更新，请前往 GitHub 手动下载。");
+    case "package-unavailable":
+      return t("此版本未提供当前系统的自动更新包，请前往 GitHub 手动下载。");
+    case "verification-failed":
+      return t("新版更新包校验失败，可重试或前往 GitHub 手动下载。");
+    default:
+      return t("无法自动下载新版，可重试或手动下载。");
+  }
+}
+
+/** @returns Whether retrying automatic download can succeed without a different build or release. */
+export function isRetryableUpdateFailure(reason: UpdateDownloadFailureReason | undefined): boolean {
+  return reason !== "not-configured" && reason !== "package-unavailable";
+}
+
+function parseDownloadError(error: unknown): {
+  reason: UpdateDownloadFailureReason;
+  detail: string;
+} {
+  if (typeof error === "object" && error !== null) {
+    const record = error as { code?: unknown; message?: unknown };
+    const reason =
+      typeof record.code === "string" && VALID_FAILURE_REASONS.has(record.code)
+        ? (record.code as UpdateDownloadFailureReason)
+        : "download-failed";
+    const detail = typeof record.message === "string" ? record.message : String(error);
+    return { reason, detail };
+  }
+  return {
+    reason: "download-failed",
+    detail: error instanceof Error ? error.message : String(error),
+  };
 }
 
 /** Holds the update check and verified download state for the lifetime of this window. */
@@ -40,8 +95,9 @@ export function checkForAppUpdate(): Promise<string | null> {
       await downloadAppUpdate(tag);
       const update = useAppUpdateStore.getState().update;
       const ready = update.phase === "ready";
+      const failureReason = update.phase === "available" ? update.failureReason : undefined;
       const accepted = await confirm(
-        ready ? t("新版已下载，可立即更新。") : t("无法自动下载新版，可重试或手动下载。"),
+        ready ? t("新版已下载，可立即更新。") : getUpdateDownloadFailureMessage(failureReason),
         {
           title: t("发现新版本 {version}", { version: tag }),
           okLabel: ready ? t("立即更新") : t("前往 GitHub 下载"),
@@ -55,7 +111,8 @@ export function checkForAppUpdate(): Promise<string | null> {
       }
       return tag;
     })
-    .catch(() => {
+    .catch((error: unknown) => {
+      console.error("[meerkat] Update check failed:", error);
       useAppUpdateStore.setState({ update: { phase: "check-failed" } });
       return null;
     })
@@ -82,8 +139,12 @@ async function downloadAppUpdate(tag: string): Promise<void> {
   try {
     await invoke("download_update", { tag, onProgress });
     useAppUpdateStore.setState({ update: { phase: "ready", tag } });
-  } catch {
-    useAppUpdateStore.setState({ update: { phase: "available", tag, downloadFailed: true } });
+  } catch (error: unknown) {
+    const { reason, detail } = parseDownloadError(error);
+    console.error(`[meerkat] Update download failed (${tag}, ${reason}):`, detail);
+    useAppUpdateStore.setState({
+      update: { phase: "available", tag, downloadFailed: true, failureReason: reason },
+    });
   }
 }
 
@@ -92,7 +153,8 @@ export async function installAppUpdate(tag: string): Promise<void> {
   useAppUpdateStore.setState({ update: { phase: "installing", tag } });
   try {
     await invoke("install_update", { tag });
-  } catch {
+  } catch (error: unknown) {
+    console.error(`[meerkat] Update install failed (${tag}):`, error);
     useAppUpdateStore.setState({ update: { phase: "ready", tag, installFailed: true } });
   }
 }
