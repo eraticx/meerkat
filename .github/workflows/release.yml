@@ -86,11 +86,13 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
         run: |
-          if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" && -z "$TAURI_UPDATER_PUBLIC_KEY" ]] || [[ -z "$TAURI_SIGNING_PRIVATE_KEY" && -n "$TAURI_UPDATER_PUBLIC_KEY" ]]; then
+          private_key="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '[:space:]')"
+          public_key="$(printf '%s' "$TAURI_UPDATER_PUBLIC_KEY" | tr -d '[:space:]')"
+          if [[ -n "$private_key" && -z "$public_key" ]] || [[ -z "$private_key" && -n "$public_key" ]]; then
             echo "Configure both TAURI_SIGNING_PRIVATE_KEY and TAURI_UPDATER_PUBLIC_KEY, or leave both unset." >&2
             exit 1
           fi
-          if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+          if [[ -n "$private_key" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -127,7 +129,10 @@ jobs:
           TAURI_UPDATE_ENABLED: ${{ steps.signing.outputs.enabled }}
         run: |
           if [[ "$TAURI_UPDATE_ENABLED" == "true" ]]; then
-            ${{ matrix.command }} -- --config src-tauri/tauri.updater.conf.json ${{ matrix.updater_args }}
+            export TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '[:space:]')"
+            export TAURI_UPDATER_PUBLIC_KEY="$(printf '%s' "$TAURI_UPDATER_PUBLIC_KEY" | tr -d '[:space:]')"
+            updater_config="$(node apps/desktop/scripts/create-updater-config.mjs "$RUNNER_TEMP/meerkat-tauri-updater.conf.json")"
+            ${{ matrix.command }} --config "$updater_config" ${{ matrix.updater_args }}
           else
             ${{ matrix.command }}
           fi
@@ -141,6 +146,7 @@ jobs:
 
       - name: Collect signed updater assets
         if: steps.signing.outputs.enabled == 'true'
+        shell: bash
         run: >-
           node apps/desktop/scripts/collect-updater-assets.mjs
           ${{ matrix.update_platform }}
@@ -165,6 +171,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.18.1"
 
       - name: Download build artifacts
         uses: actions/download-artifact@v8
