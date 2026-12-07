@@ -2,15 +2,14 @@
 
 ## 支持目标
 
-分别生成三个目标安装包，不生成 macOS Universal 包：
+分别生成两个目标安装包，不生成 macOS Intel 或 Universal 包：
 
 | 系统    | 架构          | Tauri target triple      | 安装包 |
 | ------- | ------------- | ------------------------ | ------ |
 | macOS   | Apple Silicon | `aarch64-apple-darwin`   | `.dmg` |
-| macOS   | Intel         | `x86_64-apple-darwin`    | `.dmg` |
 | Windows | x64           | `x86_64-pc-windows-msvc` | `.exe` |
 
-macOS ARM64 安装包在 Apple Silicon Mac 上原生生成；macOS x64 安装包既可在 Intel Mac 上原生生成，也可在 Apple Silicon Mac 上交叉生成，后者需要 Rosetta 2 校验随包运行时。Windows x64 安装包既可在 Windows x64 上原生生成，也可在 macOS ARM64/x64 上交叉生成。交叉打包使用与随包 Node.js ABI 匹配的目标架构 SQLite 预编译模块；其他跨系统或跨架构组合不支持。
+macOS ARM64 安装包在 Apple Silicon Mac 上原生生成；Windows x64 安装包既可在 Windows x64 上原生生成，也可在 macOS ARM64/x64 上交叉生成。交叉打包使用与随包 Node.js ABI 匹配的目标架构 SQLite 预编译模块；其他跨系统或跨架构组合不支持。
 
 ## 版本管理
 
@@ -44,8 +43,8 @@ pnpm version:set 0.1.5
 
 仓库通过 `.github/workflows/release.yml` 自动完成多平台原生构建与发版：
 
-- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）、`macos-15-intel`（Intel）和 `windows-latest`（x64）三个原生 Runner 上并行构建 `.dmg` 与 NSIS `.exe` 安装包，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。如 tag 是 annotated tag，Release notes 会包含 tag 正文及 GitHub 自动生成的提交说明；检查附件与说明后点击 Publish 即可公开。
-- **手动试跑**：在 GitHub Actions 页面的 **Release Desktop** 工作流中点击 **Run workflow**（`workflow_dispatch`），会完整执行校验与三平台构建，并将安装包上传为 Workflow Artifacts 供下载验证，不会创建 GitHub Release。
+- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）和 `windows-latest`（x64）两个原生 Runner 上并行构建 `.dmg` 与 NSIS `.exe` 安装包，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。如 tag 是 annotated tag，Release notes 会包含 tag 正文及 GitHub 自动生成的提交说明；检查附件与说明后点击 Publish 即可公开。
+- **手动试跑**：在 GitHub Actions 页面的 **Release Desktop** 工作流中点击 **Run workflow**（`workflow_dispatch`），会完整执行校验与双平台构建，并将安装包上传为 Workflow Artifacts 供下载验证，不会创建 GitHub Release。
 
 ## 软件更新检查
 
@@ -61,7 +60,7 @@ macOS 使用 `.app.tar.gz` 更新包就地替换应用 bundle，并通过 Tauri 
 
 生成 Tauri updater 公私钥后，发布维护者只在受保护的 GitHub Actions secret 中保存 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，并将配套公钥设置为仓库/组织 Actions variable `TAURI_UPDATER_PUBLIC_KEY`。私钥不得写入仓库、配置文件或工作流输出。发布工作流要求私钥和公钥同时存在或同时缺省；只配置其中之一时立即失败。没有配置时仍发布原来的 `.dmg` 与 `.exe` 手动安装包，不生成更新清单。
 
-配置完整时，三个原生构建各自生成 Tauri 更新 bundle 与签名。macOS 构建命令在启用更新签名时追加 `app` bundle target，因为 tauri-bundler 仅在构建目标包含 `app` 时归档 `.app.tar.gz`；只构建 `dmg` 不会产出更新包。macOS ARM64、macOS x64 和 Windows x64 更新资源在合并后由发行脚本校验，并生成带固定 release tag URL 的 `latest.json`；只有确认三个平台资源及签名都齐全才上传清单。
+配置完整时，两个原生构建各自生成 Tauri 更新 bundle 与签名。macOS 构建命令在启用更新签名时追加 `app` bundle target，因为 tauri-bundler 仅在构建目标包含 `app` 时归档 `.app.tar.gz`；只构建 `dmg` 不会产出更新包。macOS ARM64 和 Windows x64 更新资源在合并后由发行脚本校验，并生成带固定 release tag URL 的 `latest.json`；只有确认两个平台资源及签名都齐全才上传清单。
 
 ## 构建前提
 
@@ -80,11 +79,10 @@ pnpm check
 
 ## 构建命令
 
-macOS ARM64 命令在 Apple Silicon Mac 上执行，macOS x64 命令可在 Intel Mac 或已配置 Rosetta 2 的 Apple Silicon Mac 上执行；Windows 命令可在 Windows x64 或 Mac 上执行：
+macOS ARM64 命令在 Apple Silicon Mac 上执行；Windows 命令可在 Windows x64 或 Mac 上执行：
 
 ```bash
 pnpm tauri:build:macos:arm64
-pnpm tauri:build:macos:x64
 pnpm tauri:build:windows:x64
 ```
 
@@ -93,26 +91,14 @@ pnpm tauri:build:windows:x64
 1. 编译 Backend 及其 workspace 依赖。
 2. 原生构建重建 `better-sqlite3`；交叉构建跳过宿主架构重建，下载并校验 `better-sqlite3 12.11.1` 的 Node ABI 137、目标平台 x64 预编译模块，依赖版本不一致时终止。
 3. 生成只包含生产依赖且不依赖符号链接的 Backend 部署目录，避免 Tauri 复制资源时丢失 pnpm 包入口。
-4. 合并 Backend JavaScript，保留 SQLite 原生模块、ripgrep 和图片处理所需的 Photon WASM；WASM 与 `dist/main.js` 放在同一目录，通过 ESM 兼容的 `__dirname` 读取。交叉构建从目标平台的 `@vscode/ripgrep-darwin-x64` 或 `@vscode/ripgrep-win32-x64 1.18.0` npm 发布包提取二进制并补充许可证。移除内部源码、Turbo 日志和 pnpm 构建元数据，并拒绝包含构建机路径、敏感文件或凭证特征的资源目录。
+4. 合并 Backend JavaScript，保留 SQLite 原生模块、ripgrep 和图片处理所需的 Photon WASM；WASM 与 `dist/main.js` 放在同一目录，通过 ESM 兼容的 `__dirname` 读取。交叉构建从目标平台的 `@vscode/ripgrep-win32-x64 1.18.0` npm 发布包提取二进制并补充许可证。移除内部源码、Turbo 日志和 pnpm 构建元数据，并拒绝包含构建机路径、敏感文件或凭证特征的资源目录。
 5. 下载并校验固定版本的官方 Node.js 运行时。
-6. 原生构建使用随包 Node.js 实际加载 SQLite 原生模块；Apple Silicon 交叉生成 macOS x64 时，先校验 SQLite 和 ripgrep 的 x64 Mach-O 文件头，再通过 Rosetta 2 执行随包 Node.js 和 Backend 启停校验。Windows 交叉构建校验固定版本与摘要、资源完整性，以及 Node、SQLite 和 ripgrep 的 Windows PE x64 文件头；跳过 Backend 启动校验并提示“未验证 Windows 运行”。
+6. 原生构建使用随包 Node.js 实际加载 SQLite 原生模块并执行 Backend 启停校验；Windows 交叉构建校验固定版本与摘要、资源完整性，以及 Node、SQLite 和 ripgrep 的 Windows PE x64 文件头，跳过 Backend 启动校验并提示“未验证 Windows 运行”。
 7. 由 Tauri 打包 Node sidecar、Backend 资源和桌面前端。
 
 macOS 命令会设置 `CI=true`，让 Tauri 跳过依赖 Finder 自动化权限的 DMG 窗口美化步骤。安装镜像仍包含应用和 Applications 链接，但不固定 Finder 窗口与图标位置。
 
 产物位于 `apps/desktop/src-tauri/target/<target-triple>/release/bundle/`。未显式传入 target 时，Tauri 可能使用不带 triple 的 `target/release/bundle/` 目录。
-
-## Apple Silicon 交叉打包 macOS x64
-
-先配置 x64 Rust target 和 Rosetta 2；打包脚本不会自动安装它们：
-
-```bash
-rustup target add x86_64-apple-darwin
-# 尚未安装 Rosetta 2 时执行
-softwareupdate --install-rosetta --agree-to-license
-```
-
-继续使用 `pnpm tauri:build:macos:x64`。发行环境检查会提前确认 Rosetta 2 可运行 x64 程序；资源准备阶段下载固定版本的 macOS x64 Node.js、SQLite 和 ripgrep，并在 Rosetta 下执行 Backend 启停校验。Intel Mac 上执行该命令仍使用原生构建流程。
 
 ## Mac 交叉打包 Windows
 

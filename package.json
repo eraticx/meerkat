@@ -1,6 +1,6 @@
 {
   "name": "meerkat",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
@@ -25,7 +25,6 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "tauri:build:macos:arm64": "CI=true pnpm --filter @meerkat/desktop tauri:build --target aarch64-apple-darwin --bundles dmg",
-    "tauri:build:macos:x64": "CI=true pnpm --filter @meerkat/desktop tauri:build --target x86_64-apple-darwin --bundles dmg",
     "tauri:build:windows:x64": "pnpm --filter @meerkat/desktop tauri:build:windows:x64",
     "tauri:build:dev": "pnpm --filter @meerkat/desktop tauri:build:dev",
     "tauri:dev": "node mock/start.mjs",

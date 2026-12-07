@@ -7,11 +7,6 @@ const targets = {
     suffix: ".app.tar.gz",
     outputName: "meerkat-macos-arm64.app.tar.gz",
   },
-  "macos-x64": {
-    bundleDirectory: "macos",
-    suffix: ".app.tar.gz",
-    outputName: "meerkat-macos-x64.app.tar.gz",
-  },
   "windows-x64": {
     bundleDirectory: "nsis",
     suffix: ".exe",
