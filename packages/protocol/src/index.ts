@@ -1,5 +1,6 @@
 export * from "./agents.js";
 export * from "./attachments.js";
+export * from "./backend-log.js";
 export * from "./errors.js";
 export * from "./continuation.js";
 export * from "./continuation-branch.js";

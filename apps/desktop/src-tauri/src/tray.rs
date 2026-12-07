@@ -19,15 +19,14 @@ pub(crate) fn setup(app: &App) -> tauri::Result<()> {
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItemBuilder::with_id(QUIT_MENU_ID, "退出 Meerkat").build(app)?;
     let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
+    let builder = TrayIconBuilder::with_id(TRAY_ID);
     // macOS tints the alpha mask; other desktops retain the icon's colors.
-    let icon = if cfg!(target_os = "macos") {
-        tauri::include_image!("icons/tray-template.png")
+    let builder = if cfg!(target_os = "macos") {
+        builder.icon_templated(tauri::include_image!("icons/tray-template.png"))
     } else {
-        tauri::include_image!("icons/tray-color.png")
+        builder.icon(tauri::include_image!("icons/tray-color.png"))
     };
-    let builder = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
-        .icon_as_template(cfg!(target_os = "macos"))
+    let builder = builder
         .tooltip("Meerkat")
         .menu(&menu)
         .show_menu_on_left_click(!cfg!(target_os = "windows"))

@@ -18,4 +18,6 @@ Pi 包入口不导出 `toJsonEvent()`，Backend 的唯一 serializer 逐字段�
 
 `project-changes.ts` 定义回复文件变更的 `custom.response.file_operations` v1 Custom Entry。操作来源接受 `edit/write/bash`，文件类型独立表达新增、修改或删除；可选 `diffUnavailableReason` 区分二进制、文件过大、读取失败和命令快照预算耗尽，可选 `captureTruncated` 标识文件发现达到上限，可选 `lineCountsIncomplete` 标识汇总只包含已知文本行数，即使部分文件或操作不再展示也保留该提示。文件级未知行数保留 `null`。新增字段均可省略，已有 v1 `edit/write` 历史继续可读；记录上限、归属与呈现规则见 [agent-tools](agent-tools.md#回复文件变更记录) 和 [Desktop](desktop.md)。
 
+`backend-log.ts` 定义侧车降级帧及 Desktop 状态快照。`unwritten` 表示当前进程累计未确认完整写入的记录数，`unconfirmed` 是其中已尝试追加的子集。详见[降级通知契约](../runtime-logging.md#stderr-与-desktop-通知)。
+
 Pi 依赖只作为 Protocol 的 devDependency，用于类型一致性检查；Desktop 运行时不加载 `pi-coding-agent`。

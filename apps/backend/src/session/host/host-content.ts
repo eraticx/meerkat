@@ -10,6 +10,7 @@ import { ApiServiceError } from "../../server/errors.js";
 import { observeSessionAppends } from "../history/append-observer.js";
 import { captureToolCallOrigins } from "../tools/tool-call-identity.js";
 import { SessionRunLifecycle } from "../execution/run-lifecycle.js";
+import type { RunFailureStage } from "../execution/run-failure.js";
 import type { RuntimeStreamBudget } from "../runtime/runtime-stream-buffer.js";
 import { bindSessionProjection } from "../history/projection-index.js";
 import { SqliteImageRequestQueries } from "../../image-generation/sqlite-request-queries.js";
@@ -45,7 +46,7 @@ export class SessionHostContent {
     options: {
       manager: SessionManager;
       budget: RuntimeStreamBudget;
-      failure: (error: unknown) => void;
+      failure: (error: unknown, stage: RunFailureStage) => void;
     },
   ) {
     this.manager = options.manager;
@@ -130,6 +131,13 @@ export class SessionHostContent {
     }
     this.attachments = store.attachments;
     this.images = store.images;
+  }
+
+  /** Clears response-owned projections before publishing the settled event. */
+  public settleResponse(publish: () => void): void {
+    this.images.settle();
+    this.tasks.reset();
+    publish();
   }
 
   /** Removes capture decorators after all model/tool callbacks have stopped. */

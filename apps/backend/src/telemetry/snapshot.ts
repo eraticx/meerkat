@@ -11,70 +11,58 @@ import type { TelemetryContext, TelemetrySpanSnapshot, TraceAttributes } from "@
 
 export const MAX_SPAN_BYTES = 32 * 1024;
 export const MAX_BUFFER_BYTES = 8 * 1024 * 1024;
-const allowed = new Set([
-  "meerkat.session.id",
-  "meerkat.session.operation",
-  "meerkat.operation.outcome",
-  "meerkat.error.code",
-  "meerkat.agent.will_retry",
-  "meerkat.retry.attempt",
-  "meerkat.extension.event",
-  "meerkat.compaction.reason",
-  "meerkat.model.first_token_ms",
-  "meerkat.model.output_ms",
-  "meerkat.model.output_tokens",
-  "meerkat.model.finish_reason",
-  "meerkat.usage.cache_read",
-  "meerkat.usage.cache_write",
-  "meerkat.usage.total_tokens",
-  "meerkat.usage.cost",
-  "gen_ai.operation.name",
-  "gen_ai.request.model",
-  "gen_ai.usage.input_tokens",
-  "gen_ai.usage.output_tokens",
-  "pi.entry.id",
-  "pi.assistant_entry.id",
-  "pi.tool.name",
-  "pi.tool.call_id",
-  "pi.tool.parent_call_id",
-  "requestEntryId",
-  "targetEntryId",
-  "rootEntryId",
-  "recoveryOfEntryId",
-  "continuationEntryId",
-]);
 const resourceKeys = new Set(["service.name", "service.version", "service.instance.id"]);
-const privatePath = /(?:\/(?:Users|home|private|Volumes)\/[^\s"'`]+|[A-Za-z]:\\[^\s"'`]+)/gu;
+const sensitiveKey =
+  /api[_-]?key|authorization|credential|password|secret|access[_-]?token|refresh[_-]?token|raw[_-]?response|prompt|message|content|body|query|(?:^|[._-])(?:args|arguments|command|stack)(?:$|[._-])/iu;
+const privatePath =
+  /(?:~?\/(?:[^/\s"'`]+\/)+[^\s"'`]*|[A-Za-z]:[\\/][^\s"'`]+|\\\\[^\s"'`]+|~\/[^\s"'`]+)/gu;
+const sensitiveValues = [
+  [/https?:\/\/[^\s"'<>]+/giu, "[url]"],
+  [/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [redacted]"],
+  [
+    /(api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password)["']?\s*[:=]\s*["']?[^\s,;"']+/giu,
+    "$1=[redacted]",
+  ],
+  [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/gu, "[redacted]"],
+  [/\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{8,}/gu, "[redacted]"],
+] as const;
 
-/** 白名单先于 SDK 写入，拒绝未知对象及非有限计量，阻止正文进入任何导出管线。 */
+/** Removes sensitive values and bounds attributes before SDK snapshots are persisted. */
 export function prepareAttributes(input: Attributes | TraceAttributes): {
   attributes: TraceAttributes;
   dropped: number;
 } {
-  return clean(input, allowed);
+  return clean(input);
 }
 
 function clean(
   input: Attributes,
-  keys: Set<string>,
+  keys?: Set<string>,
 ): { attributes: TraceAttributes; dropped: number } {
   const attributes: TraceAttributes = {};
   let dropped = 0,
     usedBytes = 0;
   for (const [key, value] of Object.entries(input)) {
-    if (!keys.has(key) || Object.keys(attributes).length >= 64) {
+    if (
+      key.length > 128 ||
+      key === "__proto__" ||
+      sensitiveKey.test(key) ||
+      sanitizeAttributeString(key) !== key ||
+      (keys && !keys.has(key)) ||
+      Object.keys(attributes).length >= 64
+    ) {
       dropped++;
       continue;
     }
     let safe: TraceAttributes[string] | undefined;
     if (typeof value === "string") {
-      safe = value.replace(privatePath, "[path]").slice(0, 512);
+      safe = sanitizeAttributeString(value);
       if (safe !== value) dropped++;
     } else if (typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)))
       safe = value;
     else if (Array.isArray(value) && value.length <= 32) {
       if (value.every((item) => typeof item === "string")) {
-        safe = value.map((item) => String(item).replace(privatePath, "[path]").slice(0, 512));
+        safe = value.map(sanitizeAttributeString);
         if (safe.some((item, index) => item !== value[index])) dropped++;
       } else if (value.every((item) => typeof item === "number" && Number.isFinite(item)))
         safe = value as number[];
@@ -93,6 +81,12 @@ function clean(
     usedBytes += bytes;
   }
   return { attributes, dropped };
+}
+
+function sanitizeAttributeString(value: string): string {
+  let safe = value;
+  for (const [pattern, replacement] of sensitiveValues) safe = safe.replace(pattern, replacement);
+  return safe.replace(privatePath, "[path]").slice(0, 512);
 }
 
 /** 将 SDK 上下文转换为无 SDK 依赖的契约，保留传播标志与可选 tracestate。 */

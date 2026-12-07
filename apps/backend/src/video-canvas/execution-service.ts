@@ -6,7 +6,7 @@ import type {
 } from "@meerkat/protocol";
 import type { ModelProviderService } from "../model/configure.js";
 import { ApiServiceError } from "../server/errors.js";
-import { logRuntimeError } from "../logging.js";
+import { getLogger } from "../logging.js";
 import { IMAGE_GENERATION_TIMEOUT_MS, VideoProviderError } from "@meerkat/model-providers";
 import { CanvasImageModelService } from "./image-model-service.js";
 import { CanvasPromptOptimizer } from "./prompt-optimizer.js";
@@ -19,6 +19,9 @@ import {
   type PreparedCanvasVideoCall,
 } from "./video-model-service.js";
 import type { CanvasWorkspace } from "./workspace.js";
+
+const log = getLogger("canvas.execution");
+const videoLog = getLogger("canvas.video");
 
 /** 按项目接收单项操作，后台发布结果；断开页面不取消已接收执行，也不自动重试。 */
 export class CanvasExecutionService {
@@ -211,8 +214,12 @@ export class CanvasExecutionService {
     const controller = new AbortController();
     const task = new Promise<void>((resolve) => setImmediate(resolve))
       .then(() => run(controller.signal))
-      .catch(() =>
-        logRuntimeError("Canvas operation processing failed", { executionId, stage: "execution" }),
+      .catch((error: unknown) =>
+        log.error("Canvas operation processing failed", {
+          executionId,
+          stage: "execution",
+          errorCode: error instanceof ApiServiceError ? error.code : undefined,
+        }),
       )
       .finally(() => {
         release();
@@ -275,9 +282,10 @@ export class CanvasExecutionService {
                 false,
               );
           })
-          .catch(() =>
-            logRuntimeError("Canvas observation deadline failed", {
+          .catch((error: unknown) =>
+            log.error("Canvas observation deadline failed", {
               executionId: execution.executionId,
+              errorCode: error instanceof ApiServiceError ? error.code : undefined,
             }),
           );
       },
@@ -347,20 +355,15 @@ export class CanvasExecutionService {
       if (signal.aborted) return;
       const providerError = error instanceof VideoProviderError ? error : undefined;
       const status = providerError?.httpStatus;
-      logRuntimeError(
-        "Canvas video submission failed",
-        {
-          executionId: execution.executionId,
-          endpointType: execution.metadata.model.endpointType,
-          stage: receivedReceipt ? "record-receipt" : "create",
-          errorCode:
-            providerError?.code ?? (receivedReceipt ? "RECEIPT_SAVE_FAILED" : "UNEXPECTED_ERROR"),
-          httpStatus: status,
-          networkPhase: providerError?.network?.phase,
-          transportCode: providerError?.network?.code,
-        },
-        providerError?.responseBody,
-      );
+      videoLog.error("Canvas video submission failed", {
+        executionId: execution.executionId,
+        endpointType: execution.metadata.model.endpointType,
+        stage: receivedReceipt ? "record-receipt" : "create",
+        errorCode:
+          providerError?.code ?? (receivedReceipt ? "RECEIPT_SAVE_FAILED" : "UNEXPECTED_ERROR"),
+        httpStatus: status,
+        networkPhase: providerError?.network?.phase,
+      });
       if (providerError?.code === "QUEUE_FULL") {
         await this.finishVideoFailure(
           projectId,

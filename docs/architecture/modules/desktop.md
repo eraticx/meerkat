@@ -54,6 +54,8 @@ Session store 保存：
 
 桌面发布脚本为 Backend 定义 Pi 的 bundled-node 标志，单独构建可从 data URL 启动的 `dist/codemode-worker.js`。`dist/node_modules/quickjs-wasi` 只保留 `package.json` 和 `quickjs.wasm`，供 Pi 的原生资源解析使用；其他依赖文件仍被发布资源校验拒绝。第三方许可清单继续从完整生产依赖树收集，之后才移除依赖树。常规类型检查与构建不能替代发布布局中的首次沙箱运行验证。
 
+打包版通过 Tauri Shell 接收后台侧车日志状态。每次启动侧车时重置状态，按当前进程代际接收降级和恢复通知，并保留最多四条诊断。正常退出通过 stdin 发送 `shutdown`，侧车的日志关闭纳入宿主现有的 3 秒等待期限。详见[运行日志架构](../runtime-logging.md)。
+
 Trace 侧栏按游标加载历史与更多步骤，显示真实父子关系、观察降级、缺失根记录以及 Resource/Scope/Event/Link 详情。发布资源同时包含独立的 `dist/telemetry-worker.js`，与主 Backend bundle 使用相同 SQLite native binding。
 
 `image-request-view.tsx` 在卡片距可见范围 400px 时才补读 resultReference；引用身份变化重新挂载，卸载中止旧任务并释放局部详情。`image-result-reader.ts` 在卡片及消息替换间共享一个在途读取与最多 64 个等待任务，取消的等待立即移除；不新增全会话图片结果正文缓存；既有原生历史补读仍可能持有相同 Entry，两通道并发读取已由 SDK 合并，顺序重复读取和整体峰值仍需后续处理。`use-image-history-result.ts` 管理动作前的 canonical 冻结参数补读及临时 Store 订阅；导航、分支、活动或队列变化时中止，结束后移除订阅，避免旧动作继续提交。结果文件读取失败独立显示不可用、禁用预览/保存/选择。完整结果的解析峰值和已挂载历史仍需后续预算及运行验证。

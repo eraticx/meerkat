@@ -11,9 +11,11 @@ import {
   resolveContinuation,
 } from "../history/continuation.js";
 import type { TraceCollector } from "../telemetry/trace-collector.js";
+import type { HostOperation } from "../host/host-operation.js";
 
 /** 续写接受点与执行期所需的 Host 钩子；观察器只接收已追加成功的 Entry。 */
 interface ContinuationOperationOptions {
+  operation: HostOperation;
   runHandle: () => RunHandle;
   runExclusive: (task: () => Promise<void>) => Promise<void>;
   prepare: () => Promise<void>;
@@ -57,27 +59,32 @@ export function startAcceptedContinuation(
         )
           return;
         options.trace()?.continuation({ continuationEntryId: entry.id });
+        if (accepted) return;
+        const run = options.runHandle();
         accepted = true;
-        resolve({ continuationEntryId: entry.id, run: options.runHandle() });
+        options.operation.publishReceipt();
+        resolve({ continuationEntryId: entry.id, run });
       });
-      try {
-        if (options.isAborted()) throw new Error("Continuation was stopped before acceptance.");
-        await session.sendCustomMessage(
-          {
-            customType: CONTINUATION_ENTRY_TYPE,
-            content: CONTINUATION_PROMPT,
-            display: false,
-            details,
-          },
-          { triggerTurn: true },
-        );
-        if (!accepted) throw new Error("Pi did not append the continuation marker.");
-      } finally {
-        options.observe(null);
-        await options.after();
-      }
+      await options.operation.withPostExecution(async () => {
+        try {
+          if (options.isAborted()) throw new Error("Continuation was stopped before acceptance.");
+          await session.sendCustomMessage(
+            {
+              customType: CONTINUATION_ENTRY_TYPE,
+              content: CONTINUATION_PROMPT,
+              display: false,
+              details,
+            },
+            { triggerTurn: true },
+          );
+          if (!accepted) throw new Error("Pi did not append the continuation marker.");
+        } finally {
+          options.observe(null);
+        }
+      }, options.after);
     })
     .catch((error: unknown) => {
+      // The Host reports failures once execution has been detached by the receipt.
       if (!accepted) reject(error);
     });
   return acceptance;

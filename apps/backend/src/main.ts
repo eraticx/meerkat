@@ -23,9 +23,9 @@ import { MeerkatConfigStore } from "./storage/config-store.js";
 import { WorkspaceService } from "./workspace/service.js";
 import {
   closeRuntimeLogging,
+  getLogger,
   initializeRuntimeLogging,
-  logRuntimeFailure,
-  logRuntimeInfo,
+  markRuntimeLoggingReady,
 } from "./logging.js";
 import { ensureProcessPath, validateRipgrep } from "@meerkat/agent-tools";
 import { resolveMeerkatPaths } from "./storage/paths.js";
@@ -39,13 +39,21 @@ import { SessionRepository } from "./session/repository.js";
 import { SessionService } from "./session/service.js";
 import { TelemetryService } from "./telemetry/service.js";
 
+const log = getLogger("backend");
+const storageLog = getLogger("session.storage");
+const attachmentLog = getLogger("attachment");
+const telemetryLog = getLogger("telemetry");
+
 const environment = resolveMeerkatEnvironmentDefaults(process.env["MEERKAT_ENV"]);
 const runtimePaths = resolveMeerkatPaths(environment.dataDirectory);
 // Pi's built-in MCP OAuth store resolves this process-wide directory independently of SDK cwd.
 process.env["PI_CODING_AGENT_DIR"] = runtimePaths.piAgentDirectory;
 const parentProcessId = parseProcessId(process.env["MEERKAT_PARENT_PID"]);
-await initializeRuntimeLogging(runtimePaths.runtimeLogFile);
-logRuntimeInfo("Backend starting", {
+initializeRuntimeLogging(
+  runtimePaths.runtimeLogFile,
+  process.env["MEERKAT_MANAGED_SIDECAR"] === "1",
+);
+log.info("Backend starting", {
   environment: environment.environment,
   nodeVersion: process.version,
   platform: process.platform,
@@ -53,39 +61,49 @@ logRuntimeInfo("Backend starting", {
   parentPid: parentProcessId ?? undefined,
 });
 
+let startupStage = "ripgrep";
 try {
   await configureRipgrepPath(environment.environment);
-} catch (error) {
-  logRuntimeFailure("Ripgrep initialization failed", error);
-  await closeRuntimeLogging();
-  throw error;
-}
+  try {
+    await ensureProcessPath();
+  } catch {
+    log.warn("Process PATH initialization failed");
+  }
 
-try {
-  await ensureProcessPath();
-} catch (error) {
-  logRuntimeFailure("Process PATH initialization failed", error);
-}
+  // Proxy settings are read once; later system proxy changes take effect after an app restart.
+  startupStage = "network_proxy";
+  const proxy = await initializeNetworkProxy();
+  log.info("Network proxy settings applied", {
+    source: proxy.source,
+    hasHttpProxy: proxy.httpProxy !== undefined,
+    hasHttpsProxy: proxy.httpsProxy !== undefined,
+    bypassRuleCount: proxy.bypassRuleCount,
+    invalidRuleCount: proxy.invalidRuleCount,
+    unsupported: proxy.unsupported,
+    errorCode: proxy.errorCode,
+  });
 
-// Proxy settings are read once; later system proxy changes take effect after an app restart.
-logRuntimeInfo("Network proxy settings applied", { ...(await initializeNetworkProxy()) });
-
-try {
-  await startBackend();
-} catch (error) {
-  logRuntimeFailure("Backend startup failed", error);
-  await closeSharedNetworkDispatcher();
-  await closeRuntimeLogging();
-  throw error;
-}
-
-/** Initializes Backend services and keeps their coordinated shutdown handlers alive. */
-async function startBackend(): Promise<void> {
+  startupStage = "session_token";
   const sessionToken = resolveBackendSessionToken(
     environment.environment,
     process.env["MEERKAT_SESSION_TOKEN"],
   );
+  await startBackend(sessionToken);
+} catch {
+  log.error("Backend startup failed", { stage: startupStage });
+  try {
+    await closeSharedNetworkDispatcher();
+  } finally {
+    await closeRuntimeLogging();
+    process.exit(1);
+  }
+}
+
+/** Initializes Backend services and keeps their coordinated shutdown handlers alive. */
+async function startBackend(sessionToken: string | null): Promise<void> {
+  startupStage = "storage";
   const storage = await initializeMeerkatStorage(environment.dataDirectory);
+  startupStage = "services";
   const sessionRepository = new SessionRepository(storage.database);
   const imageRepository = new ImageGenerationRepository(storage.database);
   const configStore = new MeerkatConfigStore(storage.paths.configFile, storage.config);
@@ -119,15 +137,20 @@ async function startBackend(): Promise<void> {
     indexResult.removed > 0 ||
     indexResult.unreadable > 0
   ) {
-    logRuntimeInfo("Session storage reconciled", { ...indexResult });
+    storageLog.info("Session storage reconciled", {
+      added: indexResult.added,
+      refreshed: indexResult.refreshed,
+      removed: indexResult.removed,
+      unreadable: indexResult.unreadable,
+    });
   }
   try {
     const deletedCount = await attachmentService.cleanupAbandonedPendingAttachments();
     if (deletedCount > 0) {
-      logRuntimeInfo("Abandoned pending attachments cleaned", { deletedCount });
+      attachmentLog.info("Abandoned pending attachments cleaned", { deletedCount });
     }
-  } catch (error) {
-    logRuntimeFailure("Abandoned pending attachment cleanup failed", error);
+  } catch {
+    attachmentLog.warn("Abandoned pending attachment cleanup failed");
   }
   const projectService = new ProjectService(
     storage.database,
@@ -155,7 +178,7 @@ async function startBackend(): Promise<void> {
     file: storage.paths.telemetryDatabaseFile,
     enabled: storage.config.telemetry?.enabled ?? true,
     historyDays: storage.config.telemetry?.maxHistoryDays ?? 7,
-    diagnostic: (reasonCode) => logRuntimeInfo("Telemetry degraded", { reasonCode }),
+    diagnostic: (reasonCode) => telemetryLog.warn("Telemetry degraded", { reasonCode }),
   });
   const sessionRegistry = new SessionRegistry({
     configStore,
@@ -196,6 +219,7 @@ async function startBackend(): Promise<void> {
     sessionToken,
     videoCanvas,
   );
+  startupStage = "listen";
   const port = resolveBackendPort(process.env["MEERKAT_BACKEND_PORT"], environment.backendPort);
 
   try {
@@ -222,7 +246,8 @@ async function startBackend(): Promise<void> {
   }
   console.info(`[meerkat] Backend listening on http://${DEFAULT_BACKEND_HOST}:${address.port}`);
   console.info(`MEERKAT_BACKEND_READY ${JSON.stringify({ port: address.port })}`);
-  logRuntimeInfo("Backend ready", { port: address.port });
+  markRuntimeLoggingReady();
+  log.info("Backend ready", { port: address.port });
 
   let shuttingDown = false;
   let controlBuffer = "";
@@ -240,14 +265,14 @@ async function startBackend(): Promise<void> {
       : null;
   parentWatchdog?.unref();
 
-  /** Stops active Session work, closes durable resources and flushes the runtime log. */
+  /** Settles Session work and durable resources before a bounded log drain. */
   async function shutdown(): Promise<void> {
     if (shuttingDown) {
       return;
     }
     shuttingDown = true;
     if (parentWatchdog) clearInterval(parentWatchdog);
-    logRuntimeInfo("Backend shutdown started");
+    log.info("Backend shutdown started");
     process.stdin.off("data", handleControlInput);
     process.stdin.off("end", handleControlEnd);
     process.stdin.pause();
@@ -266,14 +291,14 @@ async function startBackend(): Promise<void> {
         storage.database.close();
       }
     }
-    logRuntimeInfo("Backend stopped");
+    log.info("Backend stopped");
     await closeRuntimeLogging();
     // Custom signal handling disables Node's default exit; watch mode otherwise stays alive.
     process.exit(0);
   }
 
-  async function handleShutdownFailure(error: unknown): Promise<never> {
-    logRuntimeFailure("Backend shutdown failed", error);
+  async function handleShutdownFailure(): Promise<never> {
+    log.error("Backend shutdown failed");
     try {
       await closeRuntimeLogging();
     } finally {

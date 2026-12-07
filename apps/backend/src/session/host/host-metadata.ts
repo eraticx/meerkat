@@ -27,6 +27,15 @@ export function describeSession(session: AgentSession, metadata: SessionRecord):
   };
 }
 
+/** Restores Pi's view to the durable session leaf when an operation settles. */
+export function restoreHostLeaf(session: AgentSession, leafId: string | null): void {
+  const manager = session.sessionManager;
+  if (manager.getLeafId() === leafId) return;
+  if (leafId) manager.branch(leafId);
+  else manager.resetLeaf();
+  session.refreshContext();
+}
+
 /** Refreshes product metadata; tool recovery is owned by the dedicated Run boundaries. */
 export function reconcileHostMetadata(
   manager: SessionManager,
