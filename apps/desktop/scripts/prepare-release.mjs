@@ -26,20 +26,14 @@ const NODE_RELEASE_URL = `https://nodejs.org/dist/v${NODE_VERSION}`;
 const NODE_LICENSE_URL = `https://raw.githubusercontent.com/nodejs/node/v${NODE_VERSION}/LICENSE`;
 const RIPGREP_VERSION = "1.18.0";
 const WINDOWS_TARGET_TRIPLE = "x86_64-pc-windows-msvc";
-const MACOS_X64_TARGET_TRIPLE = "x86_64-apple-darwin";
 const SQLITE_VERSION = "12.11.1";
-// Matches the bundled Node.js 24.18.1 ABI and the upstream x64 prebuilds.
+// Matches the bundled Node.js 24.18.1 ABI and the upstream Windows x64 prebuild.
 const SQLITE_NODE_ABI = 137;
 const SQLITE_PREBUILDS = {
   [WINDOWS_TARGET_TRIPLE]: {
     archive: `better-sqlite3-v${SQLITE_VERSION}-node-v${SQLITE_NODE_ABI}-win32-x64.tar.gz`,
     archiveChecksum: "4ee5e653174d6ddd301605d351798cdae2613da06c4f37ecdce263021fcf1255",
     bindingChecksum: "e75b8c024a85179d8e0e51203a8b8867916e9a51327ce3953db5f8483cc9a91e",
-  },
-  [MACOS_X64_TARGET_TRIPLE]: {
-    archive: `better-sqlite3-v${SQLITE_VERSION}-node-v${SQLITE_NODE_ABI}-darwin-x64.tar.gz`,
-    archiveChecksum: "f9fe570a2ef7d6069196dd595f49bc8592574963dd1f249dcaa8878626773fc9",
-    bindingChecksum: "682f2d9850acd02e6209a2c1c5f7db19ec8c51ecc761b71a5501df56557c2f11",
   },
 };
 const CHECK_ENVIRONMENT_ONLY_FLAG = "--check-environment";
@@ -95,12 +89,6 @@ const TARGETS = {
     executable: `node-v${NODE_VERSION}-darwin-arm64/bin/node`,
     extension: "",
   },
-  "x86_64-apple-darwin": {
-    artifact: `node-v${NODE_VERSION}-darwin-x64.tar.gz`,
-    checksum: "6fb20fceacbb157c2f95825b80df4a454a0f6d81cdcd7bb81eeae9147e0e76ec",
-    executable: `node-v${NODE_VERSION}-darwin-x64/bin/node`,
-    extension: "",
-  },
   "x86_64-pc-windows-msvc": {
     artifact: "win-x64/node.exe",
     checksum: "ac51903c4c111815d52280b1fdcc8da067cbb37e2fe1a765097b85c3292c8582",
@@ -114,12 +102,6 @@ const RIPGREP_TARGETS = {
     packageName: "@vscode/ripgrep-darwin-arm64",
     binaryName: "rg",
     checksum: "6ef40346bf31fcce79d9614c7745c198542925a0c7d4911e1ffe794c53392ac1",
-  },
-  "x86_64-apple-darwin": {
-    packageName: "@vscode/ripgrep-darwin-x64",
-    binaryName: "rg",
-    checksum: "f999495980a5e6f1e7d26461ef5768b4013a62df610ed7d77a8b2de247a5b228",
-    archiveChecksum: "aa947ecde1761b0dd82de23ac3d99cfe31fc6f5595e451cf1016cd81f5e9cfab",
   },
   "x86_64-pc-windows-msvc": {
     packageName: "@vscode/ripgrep-win32-x64",
@@ -148,7 +130,7 @@ if (!scriptArguments.includes(CHECK_ENVIRONMENT_ONLY_FLAG)) {
 /**
  * Prepares target-native Backend resources consumed by the Tauri bundler.
  *
- * @param targetTriple - Validated native or supported x64 cross-build target triple.
+ * @param targetTriple - Validated native or supported Windows x64 cross-build target triple.
  */
 async function main(targetTriple) {
   const target = TARGETS[targetTriple];
@@ -177,7 +159,7 @@ async function main(targetTriple) {
   console.info(`Prepared Meerkat release resources for ${targetTriple}.`);
 }
 
-/** @returns A supported native or x64 cross-build target triple used by release preparation. */
+/** @returns A supported native or Windows x64 cross-build target triple used by release preparation. */
 async function validateReleaseEnvironment() {
   await requireSafeReleaseEnvironment();
   requireSupportedNodeVersion();
@@ -245,27 +227,17 @@ function resolveNativeHostTriple() {
 }
 
 /**
- * Allows native builds, Apple Silicon-to-macOS x64 builds and macOS-to-Windows x64 builds.
+ * Allows native builds and macOS-to-Windows x64 cross-builds.
  *
  * @param targetTriple - Supported Tauri target triple requested by the build.
- * @throws When the host/target combination is unsupported or macOS x64 cannot run via Rosetta.
+ * @throws When the host/target combination is unsupported.
  */
 function requireSupportedBuildHost(targetTriple) {
   const hostTriple = resolveNativeHostTriple();
-  const macosX64CrossBuild =
-    hostTriple === "aarch64-apple-darwin" && targetTriple === MACOS_X64_TARGET_TRIPLE;
-  if (targetTriple !== hostTriple && !isWindowsCrossBuild(targetTriple) && !macosX64CrossBuild) {
+  if (targetTriple !== hostTriple && !isWindowsCrossBuild(targetTriple)) {
     throw new Error(
-      `Release target ${targetTriple} cannot be built on ${hostTriple}. Only native builds, Apple Silicon-to-macOS x64 builds and macOS-to-Windows x64 cross-builds are supported.`,
+      `Release target ${targetTriple} cannot be built on ${hostTriple}. Only native builds and macOS-to-Windows x64 cross-builds are supported.`,
     );
-  }
-  if (macosX64CrossBuild) {
-    const result = spawnSync("/usr/bin/arch", ["-x86_64", "/usr/bin/true"], { stdio: "pipe" });
-    if (result.error || result.status !== 0) {
-      throw new Error(
-        "macOS x64 cross-builds require Rosetta 2 for runtime verification. Install it with: softwareupdate --install-rosetta --agree-to-license",
-      );
-    }
   }
 }
 
@@ -479,11 +451,7 @@ async function prepareBundledSqlite(deploymentDirectory, nodeModulesDirectory, t
   const url = `https://github.com/WiseLibs/better-sqlite3/releases/download/v${SQLITE_VERSION}/${prebuild.archive}`;
   await withVerifiedArchive(url, prebuild.archive, prebuild.archiveChecksum, async (directory) => {
     const source = join(directory, "build", "Release", SQLITE_BINDING_FILE);
-    if (isWindowsCrossBuild(targetTriple)) {
-      await verifyWindowsX64Binary(source, prebuild.bindingChecksum);
-    } else {
-      await verifyMacosX64Binary(source, prebuild.bindingChecksum);
-    }
+    await verifyWindowsX64Binary(source, prebuild.bindingChecksum);
     await copyFile(source, destination);
   });
 }
@@ -509,11 +477,7 @@ async function prepareBundledRipgrep(deploymentDirectory, nodeModulesDirectory, 
         );
       }
       const source = join(packageDirectory, "bin", target.binaryName);
-      if (isWindowsCrossBuild(targetTriple)) {
-        await verifyWindowsX64Binary(source, target.checksum);
-      } else {
-        await verifyMacosX64Binary(source, target.checksum);
-      }
+      await verifyWindowsX64Binary(source, target.checksum);
       const license = await readFile(join(packageDirectory, "LICENSE"), "utf8");
       await copyFile(source, destination);
       if (target.binaryName !== "rg.exe") await chmod(destination, 0o755);
@@ -572,21 +536,6 @@ async function verifyWindowsX64Binary(path, expectedChecksum) {
     content.readUInt16LE(peOffset + 24) !== 0x020b
   ) {
     throw new Error(`Windows resource is not a valid x64 PE executable: ${basename(path)}.`);
-  }
-}
-
-/** Rejects mismatched digests and non-x64 Mach-O files before macOS cross-build resources are bundled. */
-async function verifyMacosX64Binary(path, expectedChecksum) {
-  const content = await readFile(path);
-  if (createHash("sha256").update(content).digest("hex") !== expectedChecksum) {
-    throw new Error(`macOS resource checksum mismatch: ${basename(path)}.`);
-  }
-  if (
-    content.length < 32 ||
-    content.readUInt32LE(0) !== 0xfeedfacf ||
-    content.readUInt32LE(4) !== 0x01000007
-  ) {
-    throw new Error(`macOS resource is not an x64 Mach-O binary: ${basename(path)}.`);
   }
 }
 
@@ -896,7 +845,6 @@ async function verifyBackendDeployment(targetTriple) {
 
 /**
  * Starts and cleanly stops the bundled Backend with the exact Node executable shipped to users.
- * Apple Silicon-to-macOS x64 builds run the target runtime through Rosetta.
  *
  * @param nodeExecutable - Prepared target-native Node binary.
  */

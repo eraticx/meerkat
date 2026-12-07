@@ -65,14 +65,9 @@ CLI 默认连接开发 Backend 的 `http://127.0.0.1:16767`。独立启动 Backe
 # macOS Apple Silicon：生成 .dmg
 pnpm tauri:build:macos:arm64
 
-# macOS Intel：在 Intel Mac 原生打包，或在 Apple Silicon Mac 交叉生成 .dmg
-pnpm tauri:build:macos:x64
-
 # Windows x64：在 Windows 原生打包，或在 Mac 交叉生成 NSIS .exe 安装包
 pnpm tauri:build:windows:x64
 ```
-
-Apple Silicon 交叉打包 macOS x64 需要 x64 Rust target 和 Rosetta 2，配置步骤见 [桌面发行](docs/release/desktop-distribution.md#apple-silicon-交叉打包-macos-x64)。
 
 Mac 交叉打包 Windows 需要 Windows Rust target、cargo-xwin、LLVM 和 NSIS，入口会检查工具并自动选择交叉编译。配置步骤及产物目录见 [桌面发行](docs/release/desktop-distribution.md#mac-交叉打包-windows)。Windows 交叉打包只校验资源，安装包仍需在 Windows 上验证运行。
 
