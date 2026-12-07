@@ -1,16 +1,18 @@
 import { copyFile, mkdir, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { getReleaseAssetNames, readProductVersion } from "./release-asset-names.mjs";
 
 const targets = {
   "macos-arm64": {
     bundleDirectory: "macos",
     suffix: ".app.tar.gz",
-    outputName: "meerkat-macos-arm64.app.tar.gz",
+    copyPackage: true,
   },
   "windows-x64": {
     bundleDirectory: "nsis",
-    suffix: ".exe",
-    outputName: "meerkat-windows-x64-setup.exe",
+    suffix: "-setup.exe",
+    // Windows NSIS 安装包已由安装包收集步骤上传，更新产物仅附带同名签名文件。
+    copyPackage: false,
   },
 };
 
@@ -21,7 +23,7 @@ try {
   process.exitCode = 1;
 }
 
-/** Copies one Tauri update package and its matching signature under a stable platform name. */
+/** Copies Tauri updater assets and matching signatures under standardized Release filenames. */
 async function main() {
   const [targetName, bundleDirectoryArgument, outputDirectoryArgument] = process.argv.slice(2);
   const target = targets[targetName];
@@ -31,6 +33,8 @@ async function main() {
     );
   }
 
+  const version = await readProductVersion();
+  const outputName = getReleaseAssetNames(version).updaters[targetName];
   const bundleDirectory = resolve(bundleDirectoryArgument, target.bundleDirectory);
   const outputDirectory = resolve(outputDirectoryArgument);
   const files = await readdir(bundleDirectory);
@@ -47,6 +51,8 @@ async function main() {
   }
 
   await mkdir(outputDirectory, { recursive: true });
-  await copyFile(source, join(outputDirectory, target.outputName));
-  await copyFile(signature, join(outputDirectory, `${target.outputName}.sig`));
+  if (target.copyPackage) {
+    await copyFile(source, join(outputDirectory, outputName));
+  }
+  await copyFile(signature, join(outputDirectory, `${outputName}.sig`));
 }

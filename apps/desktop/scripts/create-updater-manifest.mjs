@@ -1,10 +1,6 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-
-const platforms = {
-  "darwin-aarch64": "meerkat-macos-arm64.app.tar.gz",
-  "windows-x86_64": "meerkat-windows-x64-setup.exe",
-};
+import { getReleaseAssetNames, readProductVersion } from "./release-asset-names.mjs";
 
 try {
   await main();
@@ -16,9 +12,12 @@ try {
 /** Writes a manifest only after all signed platform packages are present. */
 async function main() {
   const outputDirectory = resolve(process.argv[2] ?? "release-assets");
-  const { version } = JSON.parse(
-    await readFile(resolve(import.meta.dirname, "../../..", "package.json"), "utf8"),
-  );
+  const version = await readProductVersion();
+  const { updaters } = getReleaseAssetNames(version);
+  const platforms = {
+    "darwin-aarch64": updaters["macos-arm64"],
+    "windows-x86_64": updaters["windows-x64"],
+  };
   const tag = process.env.GITHUB_REF_NAME;
   const repository = process.env.GITHUB_REPOSITORY;
   if (!tag || tag !== `v${version}` || !repository || !/^[^/]+\/[^/]+$/.test(repository)) {
