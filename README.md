@@ -18,7 +18,7 @@ packages/mcp-client       MCP 连接和 Pi Tool 适配
 
 ## Development
 
-要求 Node.js 24 和 pnpm 11.10。安装依赖后，从仓库根目录启动桌面开发环境：
+要求 Node.js 24 和 pnpm 11.10。桌面开发和打包使用 `rust-toolchain.toml` 固定的 Rust 1.100.1。安装依赖后，从仓库根目录启动桌面开发环境：
 
 ```bash
 pnpm install

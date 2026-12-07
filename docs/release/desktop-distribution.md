@@ -72,7 +72,7 @@ pnpm --filter @meerkat/desktop exec tauri signer generate -w ~/.tauri/meerkat.ke
 
 - Node.js 24.x（`>=24 <25`）；安装包内嵌的运行时固定为 `24.18.1`。
 - pnpm `11.10.0` 或兼容的 11.x 版本。
-- Rust stable，最低版本沿用根目录 README 的要求。
+- 使用 rustup 管理 Rust。桌面构建和发版工作流使用 `rust-toolchain.toml` 固定的 Rust 1.100.1，Tauri Rust crate、JavaScript API 和 CLI 使用 2.13.0。
 - macOS 安装 Xcode Command Line Tools。
 - Windows 原生构建安装 Visual Studio 2022 Build Tools 的 Desktop development with C++ 工作负载。
 
