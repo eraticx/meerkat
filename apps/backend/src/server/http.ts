@@ -4,7 +4,7 @@ import { ZodError } from "zod";
 
 import type { AttachmentService } from "../attachment/service.js";
 import type { AgentService } from "../agent/service.js";
-import { getLogger } from "../logging.js";
+import { getLogger, zodErrorLogFields } from "../logging.js";
 import type { ModelProviderService } from "../model/configure.js";
 import type { McpServerService } from "../mcp/configure.js";
 import type { PersonalizationService } from "../personalization/service.js";
@@ -282,7 +282,6 @@ async function handleRequest(
       !(error instanceof ApiServiceError) ||
       error.code !== "CANVAS_EXECUTION_NOT_FOUND"
     ) {
-      const issues = error instanceof ZodError ? error.issues : undefined;
       const record = mapped.status >= 500 ? log.error : log.warn;
       record("HTTP request failed", {
         operation,
@@ -290,8 +289,7 @@ async function handleRequest(
         status: mapped.status,
         responseStarted: response.headersSent,
         apiCode: mapped.error.code,
-        issueCount: issues?.length,
-        issueCodes: issues?.slice(0, 8).map(({ code }) => code),
+        ...(error instanceof ZodError ? zodErrorLogFields(error) : {}),
       });
     }
     if (response.headersSent) {
