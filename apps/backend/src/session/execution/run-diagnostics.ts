@@ -1,7 +1,7 @@
 import type { RunHandle } from "@meerkat/protocol";
 import { ZodError } from "zod";
 
-import { getLogger } from "../../logging.js";
+import { getLogger, zodErrorLogFields } from "../../logging.js";
 import { ApiServiceError } from "../../server/errors.js";
 import type { RunFailureStage } from "./run-failure.js";
 import type { ResponseOperation } from "./response-operation.js";
@@ -57,7 +57,7 @@ export function reportRunFailures(
   for (const failure of cleanup) reportRunFailure(context, failure, true);
 }
 
-/** Records the Run stage and a bounded constraint summary without inspecting rejected values. */
+/** Records the Run stage and structured error diagnostics, including bounded ZodError messages. */
 export function reportRunFailure(
   context: RunLogContext,
   failure: ObservedRunFailure,
@@ -77,8 +77,7 @@ function runErrorFields(error: unknown) {
     if (error instanceof ZodError) {
       return {
         errorCode: "VALIDATION_FAILED",
-        issueCount: error.issues.length,
-        issueCodes: error.issues.slice(0, 8).map(({ code }) => code),
+        ...zodErrorLogFields(error),
       };
     }
     if (isAbortError(error)) return { errorCode: "ABORTED" };

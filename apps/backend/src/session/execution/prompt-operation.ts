@@ -6,7 +6,7 @@ import { ZodError } from "zod";
 
 import { SessionMessageReplacementError } from "../errors.js";
 import { ApiServiceError } from "../../server/errors.js";
-import { getLogger } from "../../logging.js";
+import { getLogger, zodErrorLogFields } from "../../logging.js";
 import type { HostOperation } from "../host/host-operation.js";
 import type { SessionHostOptions } from "../host/host-types.js";
 import { validateSlashMcp } from "../tools/slash-mcp-activation.js";
@@ -73,14 +73,12 @@ export function startAcceptedPrompt<T extends { run: RunHandle | null }>(
     )
     .then(options.onSettled)
     .catch((error: unknown) => {
-      const issues = error instanceof ZodError ? error.issues : undefined;
       log.error("Prompt settlement callback failed", {
         sessionId: options.sessionId,
         runId: receipt?.run?.id,
         stage: "settled_callback",
         errorCode: error instanceof ApiServiceError ? error.code : undefined,
-        issueCount: issues?.length,
-        issueCodes: issues?.slice(0, 8).map(({ code }) => code),
+        ...(error instanceof ZodError ? zodErrorLogFields(error) : {}),
       });
     });
   return acceptance;

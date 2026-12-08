@@ -72,6 +72,33 @@ export function logDiagnostic(record: Buffer): string {
   return record.toString("utf8", 0, end) + "...";
 }
 
+/**
+ * 按 JSON 编码后的 UTF-8 字节上限截断日志字符串，避免超长字段在编码阶段被整项丢弃。
+ * @param value 原始日志文本。
+ * @param maxEncodedBytes 经 encodeJson 编码后的最大 UTF-8 字节数（须足够容纳省略号）。
+ * @returns 未超限时原样返回；超限时在合法 UTF-16 代理对边界截断并追加 `...`。
+ */
+export function truncateLogString(value: string, maxEncodedBytes: number): string {
+  if (value.length <= maxEncodedBytes && Buffer.byteLength(encodeJson(value)) <= maxEncodedBytes) {
+    return value;
+  }
+  let low = 0;
+  let high = Math.min(value.length, maxEncodedBytes);
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    const candidate = value.slice(0, adjustSurrogateBoundary(value, mid)) + "...";
+    if (Buffer.byteLength(encodeJson(candidate)) <= maxEncodedBytes) low = mid;
+    else high = mid - 1;
+  }
+  return value.slice(0, adjustSurrogateBoundary(value, low)) + "...";
+}
+
+function adjustSurrogateBoundary(value: string, index: number): number {
+  if (index <= 0 || index >= value.length) return index;
+  const code = value.charCodeAt(index - 1);
+  return code >= 0xd800 && code <= 0xdbff ? index - 1 : index;
+}
+
 function encodeValue(value: RuntimeLogValue, budget: number): string | undefined {
   if (budget <= 0) return undefined;
   if (typeof value === "string") {

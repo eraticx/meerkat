@@ -1,3 +1,4 @@
+import type { ZodError } from "zod";
 import {
   filesystemErrorCode,
   openRuntimeLogFile,
@@ -5,12 +6,18 @@ import {
   type RuntimeLogFile,
 } from "./logging/file.js";
 import { RuntimeLogFallback, type LogFault } from "./logging/fallback.js";
-import { encodeLogRecord, type RuntimeLogFields, type RuntimeLogLevel } from "./logging/record.js";
+import {
+  encodeLogRecord,
+  truncateLogString,
+  type RuntimeLogFields,
+  type RuntimeLogLevel,
+} from "./logging/record.js";
 
 const MAX_LOG_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_QUEUE_BYTES = 3 * 1024 * 1024;
 const MAX_QUEUE_RECORDS = 256;
 const MAX_BATCH_BYTES = 64 * 1024;
+const MAX_ZOD_ERROR_MESSAGE_BYTES = 8 * 1024;
 const RETRY_INTERVAL_MS = 2_000;
 const LOG_CLOSE_TIMEOUT_MS = 200;
 
@@ -45,6 +52,19 @@ export async function closeRuntimeLogging(): Promise<void> {
   const writer = activeWriter;
   activeWriter = undefined;
   await writer?.close();
+}
+
+/**
+ * 提取 ZodError 的日志诊断字段，保留 issue 数量、前八个错误码及有界截断后的 message。
+ * @param error 捕获到的 Zod 校验异常。
+ * @returns 可直接并入运行日志的结构化字段；长消息受编码字节上限约束，避免单行日志丢字段。
+ */
+export function zodErrorLogFields(error: ZodError): RuntimeLogFields {
+  return {
+    issueCount: error.issues.length,
+    issueCodes: error.issues.slice(0, 8).map(({ code }) => code),
+    errorMessage: truncateLogString(error.message, MAX_ZOD_ERROR_MESSAGE_BYTES),
+  };
 }
 
 /**
