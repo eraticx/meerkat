@@ -42,7 +42,8 @@ export function copyImageFile(source: string, directory: string, storageName: st
   const temporary = join(directory, `.${randomUUID()}.tmp`);
   try {
     copyFileSync(source, temporary, constants.COPYFILE_FICLONE);
-    const fd = openSync(temporary, "r");
+    // Windows 刷盘要求句柄可写；r+ 打开已复制的临时文件，不截断内容。
+    const fd = openSync(temporary, "r+");
     try {
       fsyncSync(fd);
     } finally {
