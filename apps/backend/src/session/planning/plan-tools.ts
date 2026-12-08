@@ -2,7 +2,6 @@ import { z } from "zod";
 import { createRegisteredTool, textToolResult, type AgentToolSet } from "@meerkat/tool-execution";
 import { compactUuidSchema, planContentSchema, sessionPlanSchema } from "@meerkat/protocol";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { readSessionMode } from "./planning.js";
 import { SessionPlans } from "./plan-documents.js";
 import { ApiServiceError } from "../../server/errors.js";
 
@@ -37,7 +36,7 @@ function explainPlanLookupError(error: unknown): never {
   throw error;
 }
 
-/** 创建当前会话的计划工具；空参数支持 null，写入仅在计划模式中串行执行且更新仍校验版本。 */
+/** 创建当前会话的计划工具；空参数支持 null，普通和计划模式下均串行写入且更新校验版本。 */
 export function createPlanTools(manager: SessionManager, sessionsDirectory: string): AgentToolSet {
   const plans = new SessionPlans(manager, sessionsDirectory);
   return {
@@ -54,22 +53,14 @@ export function createPlanTools(manager: SessionManager, sessionsDirectory: stri
       },
     }),
     write_plan: createRegisteredTool({
-      permission: {
-        kind: "edit",
-        check: () =>
-          readSessionMode(manager) === "plan"
-            ? { behavior: "allow" }
-            : { behavior: "deny", reason: "请先进入计划模式再修改计划。" },
-      },
+      permission: { kind: "edit" },
       name: "write_plan",
       description:
-        "在计划模式下保存完整 Markdown 计划。首次生成或用户明确新建时，将 planId 和 expectedRevision 均设为 null（也可同时省略），禁止填写全零等占位值。更新前先调用 read_plan，必须使用返回的 id 作为 planId、revision 作为 expectedRevision。只操作当前会话的 plan-*.md，标题修改不改变文件名，正文限 200 KiB。",
+        "保存当前会话的完整 Markdown 计划，普通模式和计划模式下均可使用。首次生成或用户明确新建时，将 planId 和 expectedRevision 均设为 null（也可同时省略），禁止填写全零等占位值。更新前先调用 read_plan，必须使用返回的 id 作为 planId、revision 作为 expectedRevision。只操作当前会话的 plan-*.md，标题修改不改变文件名，正文限 200 KiB。",
       inputSchema: z.toJSONSchema(writeInput),
       executionMode: "sequential",
       execute: async (input, context) => {
         context.abortSignal?.throwIfAborted();
-        if (readSessionMode(manager) !== "plan")
-          throw new ApiServiceError("INVALID_REQUEST", "请先进入计划模式再修改计划。");
         const value = writeInput.parse(input);
         const planId = value.planId ?? undefined;
         const expectedRevision = value.expectedRevision ?? undefined;
