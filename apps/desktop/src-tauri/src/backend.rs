@@ -5,12 +5,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::backend_log::BackendLogStatus;
+#[cfg(not(any(debug_assertions, feature = "external-backend")))]
+use crate::backend_log::{BackendLogNotice, STATUS_EVENT};
 #[cfg(not(any(debug_assertions, feature = "external-backend")))]
 use serde::Deserialize;
 use serde::Serialize;
-#[cfg(not(any(debug_assertions, feature = "external-backend")))]
-use tauri::Manager;
 use tauri::{AppHandle, State};
+#[cfg(not(any(debug_assertions, feature = "external-backend")))]
+use tauri::{Emitter, Manager};
 #[cfg(not(any(debug_assertions, feature = "external-backend")))]
 use tauri_plugin_shell::{
     process::{CommandChild, CommandEvent},
@@ -25,8 +28,6 @@ const BACKEND_READY_PREFIX: &str = "MEERKAT_BACKEND_READY ";
 const BACKEND_START_TIMEOUT: Duration = Duration::from_secs(20);
 #[cfg(not(any(debug_assertions, feature = "external-backend")))]
 const BACKEND_STOP_TIMEOUT: Duration = Duration::from_secs(3);
-#[cfg(not(any(debug_assertions, feature = "external-backend")))]
-const MAX_BACKEND_DIAGNOSTIC_LENGTH: usize = 500;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +53,7 @@ struct BackendProcessState {
     generation: u64,
     shutdown_started: bool,
     startup_diagnostic: Option<String>,
+    log_status: Option<BackendLogStatus>,
     stopping_for_restart: bool,
     terminated: bool,
 }
@@ -78,6 +80,7 @@ impl BackendManager {
         state.generation = state.generation.wrapping_add(1);
         state.status = BackendStatus::Starting;
         state.startup_diagnostic = None;
+        state.log_status = None;
         state.stopping_for_restart = false;
         state.terminated = false;
         self.changed.notify_all();
@@ -114,12 +117,13 @@ impl BackendManager {
         }
     }
 
-    fn record_startup_diagnostic(&self, generation: u64, diagnostic: String) {
-        if diagnostic.is_empty() {
-            return;
-        }
+    /// Retains the current sidecar's startup summary, preferring its terminal failure.
+    fn record_startup_diagnostic(&self, generation: u64, diagnostic: &str) {
         let mut state = self.state.lock().expect("Backend state poisoned");
-        if state.generation != generation || !matches!(&state.status, BackendStatus::Starting) {
+        if state.generation != generation
+            || state.shutdown_started
+            || !matches!(&state.status, BackendStatus::Starting)
+        {
             return;
         }
         let current_is_startup_failure = state
@@ -129,8 +133,16 @@ impl BackendManager {
         if state.startup_diagnostic.is_none()
             || (!current_is_startup_failure && diagnostic.contains("Backend startup failed"))
         {
-            state.startup_diagnostic = Some(diagnostic);
+            state.startup_diagnostic = Some(diagnostic.to_owned());
         }
+    }
+
+    fn record_log_notice(&self, generation: u64, line: &[u8]) -> bool {
+        let mut state = self.state.lock().expect("Backend state poisoned");
+        state.generation == generation
+            && !state.terminated
+            && !state.stopping_for_restart
+            && BackendLogNotice::apply(line, &mut state.log_status)
     }
 
     fn set_terminated(&self, generation: u64) -> bool {
@@ -151,13 +163,6 @@ impl BackendManager {
         unexpected
     }
 
-    fn is_starting(&self, generation: u64) -> bool {
-        let state = self.state.lock().expect("Backend state poisoned");
-        state.generation == generation
-            && !state.shutdown_started
-            && matches!(&state.status, BackendStatus::Starting)
-    }
-
     fn stop_for_restart(&self) -> Result<(), String> {
         let (generation, child) = {
             let mut state = self.state.lock().expect("Backend state poisoned");
@@ -171,10 +176,9 @@ impl BackendManager {
             return Ok(());
         };
 
-        child.kill().map_err(|error| {
-            log_backend_diagnostic("无法停止旧 Backend 进程", &error.to_string());
-            "无法停止旧的 Meerkat Backend。".to_owned()
-        })?;
+        child
+            .kill()
+            .map_err(|_| "无法停止旧的 Meerkat Backend。".to_owned())?;
 
         let deadline = Instant::now() + BACKEND_STOP_TIMEOUT;
         let mut state = self.state.lock().expect("Backend state poisoned");
@@ -294,6 +298,23 @@ pub fn backend_connection(manager: State<'_, BackendManager>) -> Result<BackendC
     manager.wait_for_connection()
 }
 
+/// Returns the current sidecar log status even if its first notice preceded the webview listener.
+#[tauri::command]
+pub(crate) fn backend_log_status(manager: State<'_, BackendManager>) -> Option<BackendLogStatus> {
+    #[cfg(any(debug_assertions, feature = "external-backend"))]
+    {
+        let _ = manager;
+        None
+    }
+    #[cfg(not(any(debug_assertions, feature = "external-backend")))]
+    manager
+        .state
+        .lock()
+        .expect("Backend state poisoned")
+        .log_status
+        .clone()
+}
+
 /**
  * Restarts the packaged Backend and returns the replacement authenticated connection.
  *
@@ -335,6 +356,7 @@ pub(crate) fn start(app: &tauri::App) {
 #[cfg(not(any(debug_assertions, feature = "external-backend")))]
 fn start_backend(app: &AppHandle, manager: &BackendManager) -> Result<(), String> {
     let generation = manager.begin_start().map_err(str::to_owned)?;
+    let _ = app.emit(STATUS_EVENT, ());
     if let Err(message) = spawn_backend(app, manager, generation) {
         manager.set_failed(generation, message);
         return Err(message.to_owned());
@@ -372,13 +394,11 @@ fn spawn_backend(
     let (receiver, child) = app
         .shell()
         .sidecar("node")
-        .map_err(|error| {
-            log_backend_diagnostic("无法定位内置 Node.js 运行时", &error.to_string());
-            "无法定位内置 Node.js 运行时。"
-        })?
+        .map_err(|_| "无法定位内置 Node.js 运行时。")?
         .arg(entry_path)
         .current_dir(backend_directory)
         .env("MEERKAT_ENV", "production")
+        .env("MEERKAT_MANAGED_SIDECAR", "1")
         .env("MEERKAT_BACKEND_PORT", "16769")
         .env("MEERKAT_MIGRATIONS_DIRECTORY", migrations_directory)
         .env("MEERKAT_SQLITE_BINDING", sqlite_binding_path)
@@ -386,10 +406,7 @@ fn spawn_backend(
         .env("MEERKAT_SESSION_TOKEN", &token)
         .env("MEERKAT_PARENT_PID", std::process::id().to_string())
         .spawn()
-        .map_err(|error| {
-            log_backend_diagnostic("无法启动 Backend sidecar", &error.to_string());
-            "无法启动 Meerkat Backend。"
-        })?;
+        .map_err(|_| "无法启动 Meerkat Backend。")?;
 
     manager.set_child(generation, child);
     tauri::async_runtime::spawn(read_backend_events(
@@ -439,21 +456,17 @@ async fn read_backend_events(
             }
             CommandEvent::Stderr(line) => {
                 let manager = app.state::<BackendManager>();
-                if manager.is_starting(generation) {
-                    let diagnostic = log_backend_diagnostic(
-                        "Backend 启动期 stderr",
-                        &String::from_utf8_lossy(&line),
-                    );
+                if BackendLogNotice::marked(&line) {
+                    if manager.record_log_notice(generation, &line) {
+                        let _ = app.emit(STATUS_EVENT, ());
+                    }
+                } else if let Some(diagnostic) = BackendLogNotice::startup_diagnostic(&line) {
                     manager.record_startup_diagnostic(generation, diagnostic);
                 }
             }
-            CommandEvent::Error(error) => {
-                let manager = app.state::<BackendManager>();
-                if manager.is_starting(generation) {
-                    let diagnostic = log_backend_diagnostic("Backend sidecar 事件错误", &error);
-                    manager.record_startup_diagnostic(generation, diagnostic);
-                }
-            }
+            CommandEvent::Error(_) => app
+                .state::<BackendManager>()
+                .record_startup_diagnostic(generation, "Backend 侧车事件读取失败。"),
             CommandEvent::Terminated(payload) => {
                 if app.state::<BackendManager>().set_terminated(generation) {
                     eprintln!(
@@ -477,71 +490,6 @@ fn parse_ready_port(line: &[u8]) -> Option<u16> {
     let payload = line.strip_prefix(BACKEND_READY_PREFIX)?;
     let message: BackendReadyMessage = serde_json::from_str(payload).ok()?;
     (message.port > 0).then_some(message.port)
-}
-
-#[cfg(not(any(debug_assertions, feature = "external-backend")))]
-fn log_backend_diagnostic(context: &str, diagnostic: &str) -> String {
-    let diagnostic = sanitize_backend_diagnostic(diagnostic);
-    if diagnostic.is_empty() {
-        eprintln!("[meerkat] {context}");
-    } else {
-        eprintln!("[meerkat] {context}: {diagnostic}");
-    }
-    diagnostic
-}
-
-#[cfg(not(any(debug_assertions, feature = "external-backend")))]
-fn sanitize_backend_diagnostic(diagnostic: &str) -> String {
-    let mut redacting_next = false;
-    let mut sanitized = Vec::new();
-    for token in diagnostic.split_whitespace() {
-        let comparable = token
-            .trim_matches(|character: char| "\"'()[]{}<>,;".contains(character))
-            .to_ascii_lowercase();
-        if redacting_next {
-            sanitized.push("<redacted>");
-            redacting_next = false;
-        } else if comparable == "bearer" {
-            sanitized.push("Bearer");
-            redacting_next = true;
-        } else if comparable.starts_with("http://") || comparable.starts_with("https://") {
-            sanitized.push("<url>");
-        } else if looks_like_private_path(&comparable) {
-            sanitized.push("<path>");
-        } else if contains_secret_assignment(&comparable) {
-            sanitized.push("<redacted>");
-        } else {
-            sanitized.push(token);
-        }
-    }
-
-    let sanitized = sanitized.join(" ");
-    if sanitized.chars().count() <= MAX_BACKEND_DIAGNOSTIC_LENGTH {
-        return sanitized;
-    }
-    let mut bounded: String = sanitized
-        .chars()
-        .take(MAX_BACKEND_DIAGNOSTIC_LENGTH)
-        .collect();
-    bounded.push_str("...");
-    bounded
-}
-
-#[cfg(not(any(debug_assertions, feature = "external-backend")))]
-fn looks_like_private_path(value: &str) -> bool {
-    value.starts_with('/')
-        || value.starts_with("~/")
-        || value.starts_with("file://")
-        || (value.len() >= 3
-            && value.as_bytes()[1] == b':'
-            && matches!(value.as_bytes()[2], b'/' | b'\\'))
-}
-
-#[cfg(not(any(debug_assertions, feature = "external-backend")))]
-fn contains_secret_assignment(value: &str) -> bool {
-    ["api_key", "apikey", "password", "secret", "token"]
-        .iter()
-        .any(|key| value.contains(&format!("{key}=")) || value.contains(&format!("{key}:")))
 }
 
 #[cfg(not(any(debug_assertions, feature = "external-backend")))]

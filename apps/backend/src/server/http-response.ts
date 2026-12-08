@@ -44,14 +44,13 @@ export function writeError(response: ServerResponse, status: number, error: ApiE
 }
 
 /**
- * Maps a caught backend failure to its public API response.
- *
- * @param response - Pending Node.js HTTP response with no headers sent yet.
+ * Maps a caught failure once for both the HTTP response and its diagnostic status/code.
  * @param error - Unknown failure raised while handling the request.
+ * @returns The existing public-safe API error and its response status.
  */
-export function writeMappedError(response: ServerResponse, error: unknown): void {
+export function mapHttpError(error: unknown): { status: number; error: ApiError } {
   const apiError = toApiError(error);
-  writeError(response, statusForError(apiError.code), apiError);
+  return { status: statusForError(apiError.code), error: apiError };
 }
 
 function toApiError(error: unknown): ApiError {

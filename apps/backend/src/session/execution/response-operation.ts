@@ -1,9 +1,23 @@
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { CONTINUATION_ENTRY_TYPE, PLAN_EXECUTION_ENTRY_TYPE } from "@meerkat/protocol";
+import {
+  compactUuidSchema,
+  configuredModelIdSchema,
+  CONTINUATION_ENTRY_TYPE,
+  PLAN_EXECUTION_ENTRY_TYPE,
+} from "@meerkat/protocol";
+import { modelRequestHttpStatus } from "../../model/request-diagnostics.js";
+
+type ModelFailure = {
+  readonly providerId: string | undefined;
+  readonly modelId: string | undefined;
+  readonly providerStatusCode: number | undefined;
+};
 
 /** Tracks acceptance and response targets incrementally from this operation's committed Entries. */
 export class ResponseOperation {
   public accepted = false;
+  /** Once the caller has received a response, the Host owns all subsequent failure reporting. */
+  public receiptPublished = false;
   public abortRequested = false;
   /** Pi 的最终取消状态暂存到 Host 完成持久化收尾后再向客户端发布。 */
   public settledEvent: Extract<AgentSessionEvent, { type: "agent_settled" }> | null = null;
@@ -12,6 +26,7 @@ export class ResponseOperation {
   private resolve!: () => void;
   private reject!: (error: unknown) => void;
   private lastAssistant: { id: string; stopReason: string } | null = null;
+  private modelFailureDetails: ModelFailure | undefined;
   private lastMarkerId: string | null = null;
 
   public constructor() {
@@ -26,9 +41,18 @@ export class ResponseOperation {
   public appended(entry: SessionEntry): void {
     if (entry.type === "message" && entry.message.role === "user") {
       this.lastAssistant = null;
+      this.modelFailureDetails = undefined;
       this.lastMarkerId = null;
     } else if (entry.type === "message" && entry.message.role === "assistant") {
       this.lastAssistant = { id: entry.id, stopReason: entry.message.stopReason };
+      this.modelFailureDetails = undefined;
+      if (entry.message.stopReason === "error") {
+        this.modelFailureDetails = {
+          providerId: compactUuidSchema.safeParse(entry.message.provider).data,
+          modelId: configuredModelIdSchema.safeParse(entry.message.model).data,
+          providerStatusCode: modelRequestHttpStatus(entry.message.errorMessage),
+        };
+      }
     } else if (
       entry.type === "custom_message" &&
       (entry.customType === CONTINUATION_ENTRY_TYPE ||
@@ -55,6 +79,11 @@ export class ResponseOperation {
   /** 判断最终持久化 Assistant；Pi Promise resolve 不代表模型执行成功。 */
   public failed(): boolean {
     return this.lastAssistant?.stopReason === "error";
+  }
+
+  /** Safe identifiers and status from the latest committed Assistant error, if any. */
+  public get modelFailure(): ModelFailure | undefined {
+    return this.modelFailureDetails;
   }
 
   /** 所有持久化收尾完成后，解除 abort HTTP 等待。 */

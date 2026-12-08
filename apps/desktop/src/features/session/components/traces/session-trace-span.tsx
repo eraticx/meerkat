@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Bot, ChevronRight, Wrench } from "lucide-react";
 import type { TraceContent, TraceSpan } from "@meerkat/protocol";
 import { formatNumber, t } from "@/lib/i18n";
+import { traceFailureKindLabel, traceFailureStageLabel } from "./trace-diagnostics";
 
 /** 单步骤展示负责按需正文、标准元数据和实际耗时，不持有会话执行状态。 */
 export function TraceSpanItem({
@@ -61,6 +62,13 @@ export function TraceSpanItem({
         : span.name;
   const input = span.attributes["gen_ai.usage.input_tokens"];
   const output = span.attributes["gen_ai.usage.output_tokens"];
+  const failureStage = traceFailureStageLabel(span.attributes["meerkat.error.stage"]);
+  const failureKind = traceFailureKindLabel(span.attributes["meerkat.error.kind"]);
+  const errorType = span.attributes["meerkat.error.type"];
+  const errorCode = span.attributes["meerkat.error.detail_code"] ?? span.status.message;
+  const providerStatus = span.attributes["meerkat.error.provider_status"];
+  const providerCode = span.attributes["meerkat.error.provider_code"];
+  const providerParameter = span.attributes["meerkat.error.provider_parameter"];
   const inputValue = content?.input;
   const outputValue = content?.output;
   const detail =
@@ -93,8 +101,13 @@ export function TraceSpanItem({
           <span
             className={`block truncate text-xs ${span.status.code === "ERROR" ? "text-destructive" : "text-muted-foreground"}`}
           >
-            {detail}
+            {span.status.code === "ERROR" ? (failureKind ?? detail) : detail}
           </span>
+          {span.status.code === "ERROR" ? (
+            <span className="block truncate text-xs text-destructive">
+              {failureStage ?? t("未分类错误")}
+            </span>
+          ) : null}
         </span>
         <span className="shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">
           {duration === null ? t("进行中") : formatDuration(duration)}
@@ -137,6 +150,27 @@ export function TraceSpanItem({
           <TracePayload value={outputValue} loading={loading} error={error} />
         </Tabs.Panel>
         <Tabs.Panel value="metadata" className="min-w-0 pt-2 text-xs text-muted-foreground">
+          {span.status.code === "ERROR" ? (
+            <div className="mb-2 space-y-1 rounded border border-destructive/30 bg-destructive/5 p-2 text-destructive">
+              {failureStage ? <p>{t("失败阶段：{stage}", { stage: failureStage })}</p> : null}
+              {failureKind ? <p>{failureKind}</p> : null}
+              {typeof errorType === "string" ? (
+                <p>{t("错误类型：{type}", { type: errorType })}</p>
+              ) : null}
+              {typeof errorCode === "string" ? (
+                <p>{t("错误代码：{code}", { code: errorCode })}</p>
+              ) : null}
+              {typeof providerStatus === "number" ? (
+                <p>{t("上游 HTTP 状态：{status}", { status: providerStatus })}</p>
+              ) : null}
+              {typeof providerCode === "string" ? (
+                <p>{t("上游错误：{code}", { code: providerCode })}</p>
+              ) : null}
+              {typeof providerParameter === "string" ? (
+                <p>{t("上游参数：{parameter}", { parameter: providerParameter })}</p>
+              ) : null}
+            </div>
+          ) : null}
           <TracePayload
             value={{
               kind: span.kind,

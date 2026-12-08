@@ -12,6 +12,26 @@ export const extraMessages = {
   ...toolPresentationMessages,
   ...videoModelMessages,
   加载页面: { en: "Loading page", "zh-CN": "加载页面" },
+  "Backend 文件日志写入受限": {
+    en: "Backend file logging is degraded",
+    "zh-CN": "Backend 文件日志写入受限",
+  },
+  "Backend 文件日志已恢复": {
+    en: "Backend file logging has recovered",
+    "zh-CN": "Backend 文件日志已恢复",
+  },
+  "本次 Backend 未确认完整写入 {count} 条日志": {
+    en: "Records without a confirmed complete write in this Backend process: {count}",
+    "zh-CN": "本次 Backend 未确认完整写入 {count} 条日志",
+  },
+  "已丢弃 {dropped} 条，写入结果未确认 {unconfirmed} 条": {
+    en: "{dropped} discarded, {unconfirmed} write outcomes unconfirmed",
+    "zh-CN": "已丢弃 {dropped} 条，写入结果未确认 {unconfirmed} 条",
+  },
+  最近的降级诊断: {
+    en: "Recent fallback diagnostics",
+    "zh-CN": "最近的降级诊断",
+  },
   脚本编排: { en: "Script orchestration", "zh-CN": "脚本编排" },
   正在执行脚本: { en: "Running script", "zh-CN": "正在执行脚本" },
   脚本执行完成: { en: "Script completed", "zh-CN": "脚本执行完成" },

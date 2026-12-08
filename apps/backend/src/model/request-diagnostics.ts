@@ -6,12 +6,11 @@ export interface ModelRequestDiagnostics {
 }
 
 /**
- * Extracts bounded status/code/parameter metadata from Pi's formatted provider errors.
- * @param message - Transient error text, inspected in memory and never returned or logged verbatim.
- * @returns Only recognized diagnostic fields; unknown fields and response content are omitted.
+ * @param message Transient provider error text formatted by Pi.
+ * @returns An HTTP status recognized in the text, or undefined when unavailable.
  */
-export function modelRequestDiagnostics(message: string | undefined): ModelRequestDiagnostics {
-  if (!message) return {};
+export function modelRequestHttpStatus(message: string | undefined): number | undefined {
+  if (!message) return undefined;
   const statusMatch =
     /\bAPI error \((\d{3})\):/u.exec(message) ??
     /^\s*(\d{3})(?=[\s:])/u.exec(message) ??
@@ -19,6 +18,17 @@ export function modelRequestDiagnostics(message: string | undefined): ModelReque
     /\bHTTP\s+(\d{3})\b/iu.exec(message) ??
     /\bstatus(?:\s+code)?\s*[:=]?\s*(\d{3})\b/iu.exec(message);
   const status = Number(statusMatch?.[1]);
+  return status >= 100 && status <= 599 ? status : undefined;
+}
+
+/**
+ * Extracts bounded status/code/parameter metadata from Pi's formatted provider errors.
+ * @param message Transient error text inspected in memory.
+ * @returns Recognized diagnostic fields only.
+ */
+export function modelRequestDiagnostics(message: string | undefined): ModelRequestDiagnostics {
+  if (!message) return {};
+  const status = modelRequestHttpStatus(message);
   const bodyIndex = message.indexOf("{");
   let error: Record<string, unknown> | undefined;
   if (bodyIndex >= 0) {
@@ -39,7 +49,7 @@ export function modelRequestDiagnostics(message: string | undefined): ModelReque
   const code = error?.["code"];
   const parameter = error?.["param"];
   return {
-    ...(status >= 100 && status <= 599 ? { providerStatusCode: status } : {}),
+    ...(status !== undefined ? { providerStatusCode: status } : {}),
     ...(typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(code)
       ? { providerErrorCode: code }
       : {}),

@@ -1,0 +1,45 @@
+export const traceMessages = {
+  "失败阶段：{stage}": { en: "Failure stage: {stage}", "zh-CN": "失败阶段：{stage}" },
+  "错误类型：{type}": { en: "Error type: {type}", "zh-CN": "错误类型：{type}" },
+  "错误代码：{code}": { en: "Error code: {code}", "zh-CN": "错误代码：{code}" },
+  "上游 HTTP 状态：{status}": {
+    en: "Upstream HTTP status: {status}",
+    "zh-CN": "上游 HTTP 状态：{status}",
+  },
+  "上游错误：{code}": { en: "Upstream error: {code}", "zh-CN": "上游错误：{code}" },
+  "上游参数：{parameter}": {
+    en: "Upstream parameter: {parameter}",
+    "zh-CN": "上游参数：{parameter}",
+  },
+  "Run ID：{id}": { en: "Run ID: {id}", "zh-CN": "Run ID：{id}" },
+  关联内容不可用: { en: "Related content is unavailable", "zh-CN": "关联内容不可用" },
+  累计耗时: { en: "Total duration", "zh-CN": "累计耗时" },
+  未分类错误: { en: "Unclassified error", "zh-CN": "未分类错误" },
+  发生带错误码的异常: {
+    en: "An error with a diagnostic code occurred",
+    "zh-CN": "发生带错误码的异常",
+  },
+  "模型已请求工具，但工具尚未开始执行": {
+    en: "The model requested a tool, but execution did not start",
+    "zh-CN": "模型已请求工具，但工具尚未开始执行",
+  },
+  该执行记录没有详细失败诊断: {
+    en: "This execution record has no detailed failure diagnostics",
+    "zh-CN": "该执行记录没有详细失败诊断",
+  },
+  "运行状态待恢复，将在会话恢复后处理": {
+    en: "Run finalization is pending and will be handled when the session recovers",
+    "zh-CN": "运行状态待恢复，将在会话恢复后处理",
+  },
+  Run收尾失败: { en: "Run finalization failed", "zh-CN": "Run 收尾失败" },
+  会话记录写入: { en: "Session entry persistence", "zh-CN": "会话记录写入" },
+  模型请求分发: { en: "Model dispatch", "zh-CN": "模型请求分发" },
+  模型输出处理: { en: "Model output processing", "zh-CN": "模型输出处理" },
+  工具调用分发: { en: "Tool call dispatch", "zh-CN": "工具调用分发" },
+  模型输出持久化: { en: "Model output persistence", "zh-CN": "模型输出持久化" },
+  工具执行: { en: "Tool execution", "zh-CN": "工具执行" },
+  "Run 控制": { en: "Run control", "zh-CN": "Run 控制" },
+  "Run 收尾": { en: "Run finalization", "zh-CN": "Run 收尾" },
+  工具恢复: { en: "Tool recovery", "zh-CN": "工具恢复" },
+  运行时事件处理: { en: "Runtime event handling", "zh-CN": "运行时事件处理" },
+} as const;

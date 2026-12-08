@@ -18,9 +18,11 @@ import {
 } from "@meerkat/mcp-client";
 import type { McpConnectionStatus, McpServerDetail } from "@meerkat/protocol";
 
-import { logRuntimeFailure } from "../logging.js";
+import { getLogger } from "../logging.js";
 import type { McpServerService } from "./configure.js";
 import { describeMcpConnectionFailure } from "./connection-error.js";
+
+const log = getLogger("mcp.connection");
 
 /** Idle period after the last MCP operation before a shared connection is closed. */
 export const MCP_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -283,12 +285,12 @@ export class McpConnectionManager {
       connection.status = "failed";
       connection.lastHttpStatus = failure.httpStatus;
       connection.lastError = failure.reason;
-      logRuntimeFailure("MCP server connection failed", error, {
-        serverId: connection.server.id,
-        serverName: connection.server.name,
-        transport: connection.server.transport,
-        ...(failure.httpStatus === null ? {} : { httpStatus: failure.httpStatus }),
-      });
+      if (!signal?.aborted && !connection.closing && !connection.retired)
+        log.error("MCP server connection failed", {
+          serverId: connection.server.id,
+          transport: connection.server.transport,
+          httpStatus: failure.httpStatus,
+        });
       throw error;
     } finally {
       connection.connecting = null;

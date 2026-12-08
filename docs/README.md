@@ -17,6 +17,7 @@
 | [Session、Run 与工具调用持久化 Spec](architecture/session-runtime-storage-spec.md) | SQLite 会话、调用控制、事件回放与迁移目标 |
 | [API](api/README.md)                                                               | Backend HTTP/SSE 入口                     |
 | [Trace 与 OpenTelemetry](architecture/tracing.md)                                  | 标准采集、独立存储与产品统计              |
+| [Backend 运行日志](architecture/runtime-logging.md)                                | 失败诊断、文件轮转与 Desktop 降级提示     |
 | [数据库](database-schema.md)                                                       | SQLite 控制面与 Trace 表                  |
 | [开发规范](../AGENTS.md)                                                           | 开发约定、执行约束与验证要求              |
 | [Pi 官方文档快照](pi/README.md)                                                    | 锁定版本的本地可索引文档                  |

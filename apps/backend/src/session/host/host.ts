@@ -23,14 +23,14 @@ import type { SessionRecord } from "../repository.js";
 import type { SessionStreamHub } from "../stream/stream-hub.js";
 import { createHostStream } from "./host-stream.js";
 import { SessionHostContent } from "./host-content.js";
-import { reconcileHostMetadata, describeSession } from "./host-metadata.js";
+import { reconcileHostMetadata, describeSession, restoreHostLeaf } from "./host-metadata.js";
 import { SessionUiBridge } from "./ui-bridge.js";
 import { UserEntryBindings } from "./user-entry-bindings.js";
 import { UserQuoteBindings } from "./user-quote-bindings.js";
 import { clearTitleGenerationError, setSessionTitle } from "./title-state.js";
 import { installContinuationProjection } from "../history/continuation.js";
 import { installOperationPolicy } from "../execution/operation-policy.js";
-import { HostOperation } from "./host-operation.js";
+import { HostOperation, recordHostFailure } from "./host-operation.js";
 import { createHostRuntime } from "./host-runtime.js";
 import { SessionWorkflowActions } from "./workflow-actions.js";
 import type { ImagePromptInput } from "../../image-generation/prompt.js";
@@ -89,7 +89,12 @@ export class SessionHost {
       options.imageRepository,
       options.repository,
       options.attachments,
-      { manager: options.manager, budget: options.runtimeBudget, failure: () => this.invalidate() },
+      {
+        manager: options.manager,
+        budget: options.runtimeBudget,
+        failure: (error, stage) =>
+          recordHostFailure(error, stage, this.operation, () => this.invalidate()),
+      },
     );
     this.runs = this.content.runs;
     this.projection = new SessionHostProjection(
@@ -113,7 +118,7 @@ export class SessionHost {
       () => this.reconcile(),
     );
     this.operation = new HostOperation({
-      runs: this.content.runs,
+      runs: this.runs,
       session: () => this.session,
       traces: options.traces,
       invalidError: () =>
@@ -121,18 +126,11 @@ export class SessionHost {
       recoverTools: () => this.recoverTools(),
       onSettled: (reconcile, wasResponse, aborted) => {
         // 尚未产生新记录的回退不持久化；已有提交则始终以数据库尾部为准。
-        const manager = this.session.sessionManager;
-        const leafId = this.options.repository.runtime.latestEntryId(this.sessionId);
-        if (manager.getLeafId() !== leafId) {
-          if (leafId) manager.branch(leafId);
-          else manager.resetLeaf();
-          this.session.refreshContext();
-        }
-        if (wasResponse) {
-          this.content.images.settle();
-          this.content.tasks.reset();
-        }
-        if (wasResponse) this.stream.publishAgentEvent({ type: "agent_settled", aborted });
+        restoreHostLeaf(this.session, options.repository.runtime.latestEntryId(this.sessionId));
+        if (wasResponse)
+          this.content.settleResponse(() =>
+            this.stream.publishAgentEvent({ type: "agent_settled", aborted }),
+          );
         if (reconcile) this.reconcile();
       },
     });
@@ -449,7 +447,8 @@ export class SessionHost {
           this.reconcile();
         reconcileHostMode(entry, () => this.reconcile());
       },
-      () => this.invalidate(),
+      (error) =>
+        recordHostFailure(error, "entry_persistence", this.operation, () => this.invalidate()),
     );
   }
 
@@ -507,7 +506,8 @@ export class SessionHost {
         this.content.runs,
         () => this.stream.publishState(() => this.projection.state()),
         () => this.isInvalid,
-        () => this.invalidate(),
+        (error) =>
+          recordHostFailure(error, "tool_execution", this.operation, () => this.invalidate()),
       ),
       installOperationPolicy(
         session,

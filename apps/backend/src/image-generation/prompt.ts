@@ -28,8 +28,9 @@ export async function startImagePrompt(
   runHandle: () => RunHandle,
 ): Promise<ImageAcceptance> {
   const { row, request, text, images } = input;
-  let receipt: ImageAcceptance | null = null;
-  await startAcceptedPrompt({
+  return startAcceptedPrompt<ImageAcceptance>({
+    sessionId: session.sessionId,
+    operation,
     runExclusive: (task) => operation.run("prompt", task),
     prepare: async () => {
       if (request.replacesUserEntryId) {
@@ -49,10 +50,7 @@ export async function startImagePrompt(
       }
     },
     prompt: (accepted) => {
-      imageRequests.prepare(row, request, (value) => {
-        receipt = { ...value, run: runHandle() };
-        accepted();
-      });
+      imageRequests.prepare(row, request, (value) => accepted({ ...value, run: runHandle() }));
       return session.prompt(text, {
         // 图片描述按原文进入工具执行，不能被斜杠命令或提示词模板接管。
         expandPromptTemplates: false,
@@ -64,6 +62,4 @@ export async function startImagePrompt(
     },
     onSettled: () => undefined,
   });
-  if (!receipt) throw new Error("Image request was not persisted.");
-  return receipt;
 }

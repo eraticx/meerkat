@@ -30,13 +30,15 @@ export function prepareRuntimeEvent(
   payload: RuntimeEventPayload,
 ): PreparedRuntimeEvent {
   const createdAt = Date.now();
-  const event = sessionRuntimeEventSchema.parse({
+  const parsed = sessionRuntimeEventSchema.safeParse({
     ...scope,
     ...payload,
     id: "1",
     seq: scope.runId === null ? null : "1",
     createdAt: new Date(createdAt).toISOString(),
   });
+  if (!parsed.success) throw parsed.error;
+  const event = parsed.data;
   return Object.freeze({ event, createdAt, json: serializeRuntimeData(event.data) });
 }
 

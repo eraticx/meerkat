@@ -11,6 +11,7 @@ import { questionnaireMessages } from "./i18n-questionnaire";
 import { modelThinkingMessages } from "./i18n-model-thinking";
 import { modelEndpointMessages } from "./i18n-model-endpoints";
 import { sessionCompactionMessages } from "./i18n-session-compaction";
+import { traceMessages } from "./i18n-traces";
 
 export type Locale = "en" | "zh-CN";
 
@@ -256,8 +257,6 @@ const messages = {
   运行: { en: "Run", "zh-CN": "运行" },
   暂无步骤: { en: "No steps recorded yet", "zh-CN": "暂无步骤" },
   上下文压缩: { en: "Context compaction", "zh-CN": "上下文压缩" },
-  关联内容不可用: { en: "Related content is unavailable", "zh-CN": "关联内容不可用" },
-  累计耗时: { en: "Total duration", "zh-CN": "累计耗时" },
   "耗时 {duration}": { en: "Took {duration}", "zh-CN": "耗时 {duration}" },
   "已等待约 {duration}": { en: "Waiting for about {duration}", "zh-CN": "已等待约 {duration}" },
   "从本次工具调用开始等待的时间，包含审批等待": {
@@ -427,6 +426,7 @@ const allMessages = {
   ...questionnaireMessages,
   ...defaultModelMessages,
   ...sessionCompactionMessages,
+  ...traceMessages,
 } as const;
 
 export type TranslationKey = keyof typeof allMessages;

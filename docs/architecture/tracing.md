@@ -1,6 +1,6 @@
 # Trace 与 OpenTelemetry
 
-Backend 使用 OTel API 1.9.0、SDK 2.12.0，手工适配 Pi 的操作、模型、工具和压缩边界。默认本地采集，不依赖 Collector；本轮不实现 OTLP、全量自动插桩、日志或指标平台。
+Backend 使用 OTel API 1.9.0、SDK 2.12.0，手工适配 Pi 的操作、模型、工具和压缩边界。默认本地采集，不依赖 Collector；不实现 OTLP、全量自动插桩或指标平台。[Backend 运行日志](runtime-logging.md)独立于 Trace 采集，以 Session/Run 标识关联执行诊断。
 
 OTel 定义 Resource、Scope、Span、Event、Link 及生命周期，不规定 SQLite 表结构。以下四表、保留期及队列预算是 Meerkat 的本地工程选择，参考 Keiko 的只读快照与可重建投影方案。
 
@@ -41,7 +41,7 @@ flowchart TD
 
 观测库从格式版本 1 开始，仅保留当前建库 DDL。元数据单行、Span kind/status 枚举及 JSON 校验由 Worker 初始化和写入边界执行。不提供历史格式升级；不兼容结构或损坏文件保留原样并降级，不自动清空重建。
 
-Event、Link、Resource 和 instrumentation scope 分别建模、内嵌在有界快照中，不为当前没有独立检索需求的对象增设表。Span 的上下文保留 traceFlags、可选 tracestate 和远端标记。SDK 能提供的丢弃数以及本地白名单/预算裁剪数分别保存；当前 JS SDK 不暴露的 Resource/scope 丢弃数不补造。
+Event、Link、Resource 和 instrumentation scope 分别建模、内嵌在有界快照中，不为当前没有独立检索需求的对象增设表。Span 的上下文保留 traceFlags、可选 tracestate 和远端标记。SDK 能提供的丢弃数以及本地类型/容量/敏感值裁剪数分别保存；Span/Event 属性名不再逐项白名单过滤，Resource 元数据仍限于 `service.name`、`service.version` 和 `service.instance.id`。
 
 快照时间及 duration 使用 SDK `[seconds, nanoseconds]`，查询列为派生 `REAL` Unix 毫秒。API 展示 ISO 时间与 `durationMs`，计算耗时使用 SDK/单调时钟，不以两次系统墙钟差值替代。
 
@@ -64,11 +64,13 @@ Session 关联的 `entity_scope` 为空串；Entry 与 ToolCall 使用所属 Ses
 
 ## 数据边界
 
-采集前执行属性白名单，SDK 限额与本地快照预算再次限制数量和长度。模型字段使用 `gen_ai.operation.name`、真实外部 `gen_ai.request.model` 与标准输入/输出 token 字段；Pi 缓存输入并入标准输入总量，缓存细分与费用使用 `meerkat.*`。
+采集前校验属性值类型和敏感字段，SDK 限额与本地快照预算再次限制属性数量、单值长度与总字节；Span/Event 属性名不再使用白名单，Resource 元数据仍独立限于 `service.name`、`service.version` 和 `service.instance.id`。模型字段使用 `gen_ai.operation.name`、真实外部 `gen_ai.request.model` 与标准输入/输出 token 字段；Pi 缓存输入并入标准输入总量，缓存细分与费用使用 `meerkat.*`。
 
-只记录统计、稳定错误分类和 Pi 引用。不记录提示、思考正文、工具参数/结果、完整路径、凭据、原始错误对象或供应商响应。正文接口按精确 Entry 或调用身份从 SQLite 读取、限长与脱敏，内容从不回写观察快照。需要完整解码的 Entry 和引用标记先检查 UTF-8 长度，共用单次选择 8 MiB、每批最多 64 条的准入读取器，超出预算明确失败；歧义引用只读结构元数据，不加载两个完整标记再丢弃。内容及输入预览使用同步读视图，仍只缓存当前请求的命中正文。trace-content-preview 在格式化 JSON 前先复制有界投影：最多 1,024 个节点、16 层及 16 KiB 紧凑 JSON，单字符串最多 4,000 字符、键最多 256 字符；凭据、私有路径和图片字节先脱敏，超限整段显示明确的预览省略提示。只有该有界副本参与缩进格式化，最终展示最多 32,000 字符，不先格式化完整对象再截取。以上限制不代表整个 Trace 页或请求级原生正文缓存的总内存上限。
+失败 Trace 保留稳定顶层 `OPERATION_FAILED`，并记录有限阶段、错误类型、经校验的错误代码、Run 标识及 Run 终态提交情况。模型错误事件可提取受限的上游 HTTP 状态、错误码和参数名。Trace 界面直接展示这些摘要，优先保留首次观察到的失败。模型以 `toolUse` 结束但故障发生在工具分发、未观察到工具启动时，模型步骤仍保留原始状态。未知异常不写入原始 message 或堆栈。终态无法确认时，Trace 保留当时的待恢复状态；启动恢复以业务库事实为准，将取消中的 Run 终结为 `cancelled`，其他活动 Run 终结为 `interrupted`，不重放工具，也不修改历史 Trace。
 
-当前本地快照是经过白名单裁剪的版本化格式，并非 OTLP JSON，也不承诺保留所有 SDK 原始数据。将来 OTLP 应从 SDK 分出独立标准导出管线，不通过重放 SQLite 创建新 Span。
+只记录统计、稳定错误分类、受限异常标识和 Pi 引用。不记录提示、思考正文、工具参数/结果、完整路径、凭据、完整堆栈或供应商原始响应。属性值先做类型、长度、容量限制以及敏感键/值清洗；移除属性名白名单不改变调用侧不得传入内容正文或原始异常的边界。正文接口按精确 Entry 或调用身份从 SQLite 读取、限长与脱敏，内容从不回写观察快照。需要完整解码的 Entry 和引用标记先检查 UTF-8 长度，共用单次选择 8 MiB、每批最多 64 条的准入读取器，超出预算明确失败；歧义引用只读结构元数据，不加载两个完整标记再丢弃。内容及输入预览使用同步读视图，仍只缓存当前请求的命中正文。trace-content-preview 在格式化 JSON 前先复制有界投影：最多 1,024 个节点、16 层及 16 KiB 紧凑 JSON，单字符串最多 4,000 字符、键最多 256 字符；凭据、私有路径和图片字节先脱敏，超限整段显示明确的预览省略提示。只有该有界副本参与缩进格式化，最终展示最多 32,000 字符，不先格式化完整对象再截取。以上限制不代表整个 Trace 页或请求级原生正文缓存的总内存上限。
+
+当前本地快照按版本化 DTO 存储，并经过值类型、敏感值和容量约束；Span/Event 属性名不做白名单裁剪，Resource 元数据继续独立过滤。这不是 OTLP JSON，也不承诺保留所有 SDK 原始数据。将来 OTLP 应从 SDK 分出独立标准导出管线，不通过重放 SQLite 创建新 Span。
 
 ## 配置与查询
 
