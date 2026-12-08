@@ -20,9 +20,10 @@ import type { ResponseOperation } from "./response-operation.js";
 import type { RuntimeTransaction } from "../runtime/runtime-transaction.js";
 import type { SessionRuntimeStorage } from "../runtime/runtime-storage.js";
 import { inconsistent } from "../runtime/runtime-sql.js";
-import { isRunInput, RunInputContext } from "./run-input-context.js";
+import { checkPendingEntryBudget, isRunInput, RunInputContext } from "./run-input-context.js";
 import { RuntimeStreamBuffer, type RuntimeStreamBudget } from "../runtime/runtime-stream-buffer.js";
 import { RunControl, type ActiveRunOperation } from "./run-control.js";
+import { eventFailureStage, type RunFailureStage } from "./run-failure.js";
 import { SessionToolLifecycle } from "../tools/tool-lifecycle.js";
 import { RunEventPublisher } from "./run-event-publisher.js";
 import { RunActivity } from "./run-activity.js";
@@ -33,10 +34,8 @@ interface RunLifecycleOptions {
   readonly content: SessionContentRepository;
   readonly budget: RuntimeStreamBudget;
   readonly nativeCommitted: (entries: readonly SessionEntry[]) => void;
-  readonly failure: (error: unknown) => void;
+  readonly failure: (error: unknown, stage: RunFailureStage) => void;
 }
-const MAX_PENDING_ENTRIES = 256;
-const MAX_PENDING_BYTES = 16 * 1024 * 1024;
 
 /** Owns one Host's accepted Run, exact input provenance and durable model boundaries. */
 export class SessionRunLifecycle {
@@ -67,7 +66,7 @@ export class SessionRunLifecycle {
         if (!operation.runId) throw inconsistent("工具缺少已接受的 Run。");
         return operation.runId;
       },
-      guard: (action) => this.guard(action),
+      guard: (action) => this.guard(action, "tool_execution"),
       write: (action) => {
         const commit = this.writeTools(action);
         this.publish(commit.events);
@@ -75,8 +74,8 @@ export class SessionRunLifecycle {
       },
       waitForChild: (id, action) =>
         this.activity.waitForChild(id, action, () => {
-          if (!this.invalid)
-            this.guard(() => this.publish(this.writeTools(() => undefined).events));
+          const update = () => this.publish(this.writeTools(() => undefined).events);
+          if (!this.invalid) this.guard(update, "tool_execution");
         }),
     });
     this.stream = new RuntimeStreamBuffer(this.storage, options.budget, {
@@ -84,12 +83,18 @@ export class SessionRunLifecycle {
         this.storage.changes.preview(preview);
       },
       committed: (events) => this.publish(events),
-      failure: (error) => this.fence(error),
+      failure: (error) => this.fence(error, "stream_persistence"),
     });
   }
 
   public get currentRun(): RunSummary | null {
-    return this.operation?.runId ? this.storage.getRun(this.sessionId, this.operation.runId) : null;
+    const runId = this.operationRunId;
+    return runId ? this.storage.getRun(this.sessionId, runId) : null;
+  }
+
+  /** The current operation's committed identity, without a diagnostic database read. */
+  public get operationRunId(): string | null {
+    return this.operation?.runId ?? null;
   }
 
   /** Reads an already committed Run; inherited fork inputs may have no local Run. */
@@ -180,7 +185,7 @@ export class SessionRunLifecycle {
         )
           throw inconsistent("旧操作不能向当前问答追加消息。");
         if (operation && this.pending.length) {
-          this.checkBudget([...this.pending, ...entries]);
+          checkPendingEntryBudget([...this.pending, ...entries]);
           this.pending.push(...entries);
           return [];
         }
@@ -204,7 +209,7 @@ export class SessionRunLifecycle {
       if (boundary && operation.token.abortRequested)
         throw inconsistent("停止后的操作不能再接受输入。");
       const combined = [...this.pending, ...entries];
-      this.checkBudget(combined);
+      checkPendingEntryBudget(combined);
       if (!next.runId && !boundary) {
         if (
           entries.some(
@@ -297,14 +302,14 @@ export class SessionRunLifecycle {
         },
       );
       this.pending.length = 0;
+      this.operation = next;
       if (boundary && this.options.content.hasReplacement(this.sessionId)) {
         // The new Manager and its indexes were built without the replaced turn.
         this.options.content.finishReplacement(this.options.manager());
       }
-      this.operation = next;
       this.publish(commit.events);
       return combined;
-    });
+    }, "entry_persistence");
   }
 
   /** Commits model start and running before the provider function is called. */
@@ -334,7 +339,7 @@ export class SessionRunLifecycle {
       operation.lastResponseKey = commit.value.id;
       this.offsets.clear();
       this.publish(commit.events);
-    });
+    }, "model_dispatch");
   }
 
   /** Visible text is previewed immediately and merged for 1s commits; tool argument deltas are excluded. */
@@ -378,7 +383,7 @@ export class SessionRunLifecycle {
           ).events,
         );
       }
-    });
+    }, eventFailureStage(event));
   }
 
   /** Persists cancellation before the Host signals Pi or cancels in-memory dialogs. */
@@ -402,7 +407,7 @@ export class SessionRunLifecycle {
             ),
           ).events,
         );
-    });
+    }, "run_control");
   }
 
   /** Settles the question only after Pi, tools, callbacks and stop-marker appends have all exited. */
@@ -420,7 +425,7 @@ export class SessionRunLifecycle {
       this.operation = null;
       this.offsets.clear();
       this.activity.clear();
-    });
+    }, "run_finalization");
   }
 
   /** A handled command may persist settings but must not return success with uncommitted Entries. */
@@ -444,7 +449,7 @@ export class SessionRunLifecycle {
       this.requireOwned();
       this.stream.flush();
       this.tools.recover(appendChild);
-    });
+    }, "tool_recovery");
   }
 
   /** Closes orphaned calls, commits optional product recovery, then ends the Run without restoring execution rights. */
@@ -510,30 +515,23 @@ export class SessionRunLifecycle {
       throw inconsistent("异步回调不属于当前 Host 操作。");
     return this.operation;
   }
-  private checkBudget(entries: readonly SessionEntry[]): void {
-    if (
-      entries.length > MAX_PENDING_ENTRIES ||
-      entries.reduce((size, entry) => size + Buffer.byteLength(JSON.stringify(entry)) * 3, 0) >
-        MAX_PENDING_BYTES
-    )
-      throw new ApiServiceError("STORAGE_BACKPRESSURE", "待提交原生消息超出会话写入预算。");
-  }
   private publish(events: readonly SessionRuntimeEvent[]): void {
     for (const event of events)
       if (event.type === "model.request_finished" || event.type === "model.output_discarded")
         this.stream.finishResponse(event.data.responseKey);
     this.publisher.publish(events);
   }
-  private fence(error: unknown): void {
+  private fence(error: unknown, stage: RunFailureStage): void {
+    if (this.invalid) return;
     this.invalid = true;
-    this.options.failure(error);
+    this.options.failure(error, stage);
   }
-  private guard<T>(action: () => T): T {
+  private guard<T>(action: () => T, stage: RunFailureStage = "runtime_event"): T {
     if (this.invalid) throw inconsistent("会话运行时已失效。");
     try {
       return action();
     } catch (error) {
-      this.fence(error);
+      this.fence(error, stage);
       throw error;
     }
   }

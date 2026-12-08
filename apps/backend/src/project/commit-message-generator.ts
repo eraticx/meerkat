@@ -1,7 +1,7 @@
 import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import type { GenerateCommitMessageResponse } from "@meerkat/protocol";
 
-import { logRuntimeError } from "../logging.js";
+import { getLogger } from "../logging.js";
 import type { ResolvedSessionModel } from "../model/configure.js";
 import { auxiliaryGenerationOptions } from "../model/auxiliary-generation.js";
 import {
@@ -11,6 +11,7 @@ import {
 import { collectCommitMessageContext } from "./commit-message-context.js";
 import { readProjectChanges } from "./git-review.js";
 
+const log = getLogger("project.commit-message");
 const MAX_COMMIT_MESSAGE_OUTPUT_TOKENS = 1_600;
 const MAX_COMMIT_MESSAGE_LENGTH = 10_000;
 const MAX_COMMIT_HEADER_LENGTH = 72;
@@ -148,12 +149,13 @@ export async function generateProjectCommitMessage(
             generated,
             modelRequestDiagnostics(cause instanceof Error ? cause.message : undefined),
           );
-    logRuntimeError("Commit message generation failed", {
+    log.error("Commit message generation failed", {
       providerId: model.providerId,
       modelId: model.modelId,
       reason: failure.reason,
       streamReason,
-      ...failure.diagnostics,
+      providerApi: model.model.api,
+      providerStatusCode: failure.diagnostics.providerStatusCode,
       outputLength: failure.outputLength,
       outputLines: failure.outputLines,
       inputTokens: completion?.usage.input,

@@ -9,6 +9,7 @@ import type { HostOperation } from "./host-operation.js";
 import type { SessionStreamHub } from "../stream/stream-hub.js";
 import type { UserEntryBindings } from "./user-entry-bindings.js";
 import type { SessionRunLifecycle } from "../execution/run-lifecycle.js";
+import { eventFailureStage } from "../execution/run-failure.js";
 
 interface HostEventOptions {
   isInvalid: () => boolean;
@@ -37,14 +38,14 @@ export function observeCommittedToolState(
   runs: SessionRunLifecycle,
   publish: () => void,
   isInvalid: () => boolean,
-  invalidate: () => void,
+  onFailure: (error: unknown) => void,
 ): () => void {
   return runs.subscribeEvents((events) => {
     if (isInvalid() || !events.some((event) => event.type === "tool.status_changed")) return;
     try {
       publish();
     } catch (error) {
-      invalidate();
+      onFailure(error);
       throw error;
     }
   });
@@ -70,6 +71,7 @@ export function acceptHostEvent(event: AgentSessionEvent, options: HostEventOpti
     options.runs.acceptEvent(event);
     publishHostEvent(event, options);
   } catch (error) {
+    options.operation.recordFailure(error, eventFailureStage(event));
     options.invalidate();
     throw error;
   }

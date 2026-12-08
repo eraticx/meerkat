@@ -56,6 +56,7 @@ export class SessionHostInputs {
         images,
         quoted,
         quotes: options.quotes,
+        operation: options.operation,
         session: options.session,
         isAborted: () => options.operation.abortRequested,
         runExclusive: (task) =>

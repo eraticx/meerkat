@@ -51,6 +51,8 @@ export class SessionPlanActions {
     const options = this.options;
     let text = "";
     return startAcceptedPrompt<RunAcceptance>({
+      sessionId: options.session().sessionId,
+      operation: options.operation,
       runExclusive: (task) => options.operation.run("prompt", task),
       prepare: async () => {
         this.requireIdleQueue();

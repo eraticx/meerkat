@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 
 import { AppNavigationProvider } from "@/components/app-navigation-provider";
+import { BackendLogNotice } from "@/components/backend-log-notice";
 import { TitlebarNavigation } from "@/components/titlebar-navigation";
 import { useSessionWorkspace } from "@/features/session/hooks/use-session-workspace";
 import { checkForAppUpdate } from "@/lib/app-update";
@@ -105,6 +106,7 @@ export function App() {
         data-macos-overlay={usesMacOsTitleBarOverlay ? "" : undefined}
       >
         <TitlebarNavigation />
+        <BackendLogNotice />
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<ChatPage workspace={workspace} />} />

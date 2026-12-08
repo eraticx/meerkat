@@ -81,8 +81,9 @@ export interface CapturedPiEntry {
 /** Captures only a new Entry; it never clones the complete Session or stores provider transport data. */
 export function capturePiEntry(entry: SessionEntry): CapturedPiEntry {
   const snapshot = structuredClone(entry);
-  const parsed = piSessionEntrySchema.parse(snapshot);
-  const metadata = piEntryRecordMetadata(parsed);
+  const parsed = piSessionEntrySchema.safeParse(snapshot);
+  if (!parsed.success) throw parsed.error;
+  const metadata = piEntryRecordMetadata(parsed.data);
   return Object.freeze({
     id: snapshot.id,
     parentId: snapshot.parentId,

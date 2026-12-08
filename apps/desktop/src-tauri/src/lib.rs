@@ -1,4 +1,5 @@
 mod backend;
+mod backend_log;
 mod image_export;
 mod notification;
 #[cfg(desktop)]
@@ -76,6 +77,7 @@ pub fn run() {
         .manage(updater::UpdateManager::default())
         .invoke_handler(tauri::generate_handler![
             backend::backend_connection,
+            backend::backend_log_status,
             backend::restart_backend,
             notification::send_system_notification,
             image_export::save_generated_image,
