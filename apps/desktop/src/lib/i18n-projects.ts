@@ -6,6 +6,7 @@ export const projectMessages = {
   取消置顶: { en: "Unpin", "zh-CN": "取消置顶" },
   已置顶: { en: "Pinned", "zh-CN": "已置顶" },
   置顶会话: { en: "Pinned conversations", "zh-CN": "置顶会话" },
+  "展开显示（{count} 条）": { en: "Show {count} more", "zh-CN": "展开显示（{count} 条）" },
   独立对话: { en: "Standalone conversation", "zh-CN": "独立对话" },
   暂无独立对话: { en: "No standalone conversations", "zh-CN": "暂无独立对话" },
   暂无未置顶的独立对话: {
