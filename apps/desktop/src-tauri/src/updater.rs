@@ -3,8 +3,8 @@ use std::{sync::Mutex, time::Duration};
 use crate::backend;
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use tauri::{ipc::Channel, AppHandle, State};
-use tauri_plugin_updater::{Error as UpdaterError, Update, Updater, UpdaterExt};
+use tauri::{ipc::Channel, AppHandle, Manager, State};
+use tauri_plugin_updater::{DownloadedPackage, Error as UpdaterError, Update, Updater, UpdaterExt};
 
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/eraticx/meerkat/releases/latest";
 const RELEASE_TAG_URL: &str = "https://github.com/eraticx/meerkat/releases/tag";
@@ -19,10 +19,10 @@ struct GitHubRelease {
 struct DownloadedUpdate {
     tag: String,
     update: Update,
-    bytes: Vec<u8>,
+    package: DownloadedPackage,
 }
 
-/** Keeps the signed update bytes in process memory until installation starts. */
+/** Owns a verified temporary update file until installation, replacement or process exit. */
 #[derive(Default)]
 pub(crate) struct UpdateManager {
     operation: tauri::async_runtime::Mutex<()>,
@@ -69,13 +69,38 @@ impl UpdateDownloadError {
             | UpdaterError::TargetsNotFound(_)
             | UpdaterError::UnsupportedArch
             | UpdaterError::UnsupportedOs => UpdateDownloadErrorCode::PackageUnavailable,
-            UpdaterError::Minisign(_)
-            | UpdaterError::Base64(_)
-            | UpdaterError::SignatureUtf8(_) => UpdateDownloadErrorCode::VerificationFailed,
+            error if is_verification_error(error) => UpdateDownloadErrorCode::VerificationFailed,
             _ => UpdateDownloadErrorCode::DownloadFailed,
         };
-        Self::new(code, error.to_string())
+        let message = match error {
+            UpdaterError::Io(error) => format!("更新包临时文件操作失败（{}）。", error.kind()),
+            UpdaterError::Reqwest(error) => error.without_url().to_string(),
+            UpdaterError::SignatureUtf8(_) => "更新签名不是有效的 UTF-8 文本。".to_owned(),
+            _ => error.to_string(),
+        };
+        Self::new(code, message)
     }
+}
+
+fn is_verification_error(error: &UpdaterError) -> bool {
+    matches!(
+        error,
+        UpdaterError::Minisign(_)
+            | UpdaterError::Base64(_)
+            | UpdaterError::SignatureUtf8(_)
+            | UpdaterError::MissingSignedVersion
+            | UpdaterError::SignedVersionMismatch { .. }
+    )
+}
+
+/// Reports whether the UI can retry installation or needs to download the package again.
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case", tag = "code", content = "message")]
+pub(crate) enum UpdateInstallError {
+    #[serde(rename = "download-failed")]
+    DownloadRequired(&'static str),
+    VerificationFailed(&'static str),
+    InstallFailed(String),
 }
 
 /// Returns the latest stable GitHub tag only when it is newer than the packaged app version.
@@ -112,7 +137,7 @@ pub(crate) async fn check_update(
     Ok(tag)
 }
 
-/// Downloads the update for the checked release and verifies it against the embedded public key.
+/// Streams the checked release to a temporary file and verifies it with the embedded public key.
 ///
 /// Returns structured error codes so the UI can distinguish unconfigured builds, missing platform
 /// packages, signature verification failures, and retryable download failures.
@@ -197,19 +222,33 @@ pub(crate) async fn download_update(
         ));
     }
 
+    let data_root = if cfg!(any(debug_assertions, feature = "external-backend")) {
+        ".meerkat-dev"
+    } else {
+        ".meerkat"
+    };
+    let directory = app
+        .path()
+        .home_dir()
+        .map_err(|_| {
+            UpdateDownloadError::new(
+                UpdateDownloadErrorCode::DownloadFailed,
+                "无法定位更新临时目录。",
+            )
+        })?
+        .join(data_root)
+        .join("updates");
+
     let mut downloaded = 0_u64;
-    let bytes = update
-        .download(
-            |chunk_size, total| {
-                downloaded = downloaded.saturating_add(chunk_size as u64);
-                let _ = on_progress.send(UpdateDownloadProgress {
-                    tag: tag.clone(),
-                    downloaded,
-                    total,
-                });
-            },
-            || {},
-        )
+    let package = update
+        .download_to_file(&directory, |chunk_size, total| {
+            downloaded = downloaded.saturating_add(chunk_size as u64);
+            let _ = on_progress.send(UpdateDownloadProgress {
+                tag: tag.clone(),
+                downloaded,
+                total,
+            });
+        })
         .await
         .map_err(|error| {
             let download_error = UpdateDownloadError::from_updater_error(error);
@@ -222,49 +261,64 @@ pub(crate) async fn download_update(
 
     *manager.downloaded.lock().map_err(|_| {
         UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
-    })? = Some(DownloadedUpdate { tag, update, bytes });
+    })? = Some(DownloadedUpdate {
+        tag,
+        update,
+        package,
+    });
     Ok(())
 }
 
-/// Installs only a previously downloaded and verified package, then restarts the desktop app.
+/// Re-verifies and installs the temporary file for `tag`, then restarts the desktop app.
+/// Verification failures discard the file. Platform installation errors keep it for a retry.
 #[tauri::command]
 pub(crate) async fn install_update(
     app: AppHandle,
     manager: State<'_, UpdateManager>,
     tag: String,
-) -> Result<(), String> {
+) -> Result<(), UpdateInstallError> {
     let _operation = manager.operation.lock().await;
-    let downloaded = {
+    let mut downloaded = {
         let mut pending = manager
             .downloaded
             .lock()
-            .map_err(|_| "更新状态不可用。".to_owned())?;
+            .map_err(|_| UpdateInstallError::DownloadRequired("更新状态不可用。"))?;
         if !pending
             .as_ref()
             .is_some_and(|downloaded| downloaded.tag == tag)
         {
-            return Err("尚无已验证的此版本更新包。".to_owned());
+            return Err(UpdateInstallError::DownloadRequired(
+                "尚无已验证的此版本更新包。",
+            ));
         }
         pending.take().expect("checked downloaded update")
     };
 
     let (downloaded, install_result) = tauri::async_runtime::spawn_blocking(move || {
-        let result = downloaded.update.install(&downloaded.bytes);
+        let result = downloaded.update.install_from_file(&mut downloaded.package);
         (downloaded, result)
     })
     .await
     .map_err(|error| {
         eprintln!("[meerkat] 安装更新任务异常中止 ({tag}): {error}");
-        "安装更新失败，请重试或手动下载。".to_owned()
+        UpdateInstallError::DownloadRequired("安装任务异常中止，请重新下载更新包。")
     })?;
 
     if let Err(error) = install_result {
-        eprintln!("[meerkat] 安装更新失败 ({tag}): {error}");
+        if is_verification_error(&error) {
+            eprintln!("[meerkat] 安装前更新包验签失败 ({tag})");
+            return Err(UpdateInstallError::VerificationFailed(
+                "安装前更新包验签失败。",
+            ));
+        }
+
+        eprintln!("[meerkat] 安装更新失败 ({tag})");
         *manager
             .downloaded
             .lock()
-            .map_err(|_| "更新状态不可用。".to_owned())? = Some(downloaded);
-        return Err(error.to_string());
+            .map_err(|_| UpdateInstallError::DownloadRequired("更新状态不可用。"))? =
+            Some(downloaded);
+        return Err(UpdateInstallError::InstallFailed(error.to_string()));
     }
 
     #[cfg(not(target_os = "windows"))]

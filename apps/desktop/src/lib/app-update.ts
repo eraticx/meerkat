@@ -148,14 +148,21 @@ async function downloadAppUpdate(tag: string): Promise<void> {
   }
 }
 
-/** Installs the in-memory package only after the user explicitly confirms. */
+/** Installs the verified temporary package only after the user explicitly confirms. */
 export async function installAppUpdate(tag: string): Promise<void> {
   useAppUpdateStore.setState({ update: { phase: "installing", tag } });
   try {
     await invoke("install_update", { tag });
   } catch (error: unknown) {
-    console.error(`[meerkat] Update install failed (${tag}):`, error);
-    useAppUpdateStore.setState({ update: { phase: "ready", tag, installFailed: true } });
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : null;
+    console.error(`[meerkat] Update install failed (${tag}):`, code);
+    if (code === "verification-failed" || code === "download-failed") {
+      useAppUpdateStore.setState({
+        update: { phase: "available", tag, downloadFailed: true, failureReason: code },
+      });
+    } else {
+      useAppUpdateStore.setState({ update: { phase: "ready", tag, installFailed: true } });
+    }
   }
 }
 

@@ -409,7 +409,7 @@ export function SessionSidebar({
                             }
                             className="flex h-8 w-full items-center pl-8 pr-2 text-left text-sm text-muted-foreground/70 hover:text-foreground"
                           >
-                            <span>展开显示</span>
+                            <span>{t("展开显示（{count} 条）", { count: remainingCount })}</span>
                           </button>
                         ) : null}
 
