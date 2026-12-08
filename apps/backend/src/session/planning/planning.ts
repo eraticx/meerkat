@@ -70,7 +70,9 @@ export function createPlanningExtension(
                   : "当前智能体未启用计划文件写入工具，请通过普通回复讨论方案，并明确说明计划尚未保存。",
                 "计划模式持续到用户切回普通工作模式；需要实施时提示用户点击计划的实施入口或切换模式。",
               ].join("\n\n")
-            : "当前处于普通工作模式。按用户目标和现有工具权限工作。";
+            : canWritePlan
+              ? "当前处于普通工作模式。按用户目标和现有工具权限工作；需要创建或更新会话计划时可直接使用 read_plan / write_plan。"
+              : "当前处于普通工作模式。按用户目标和现有工具权限工作。";
         const { plans, currentPlanId } = readSessionPlans(manager);
         const currentPlan = plans.find(({ id }) => id === currentPlanId);
         const planContext = currentPlan
