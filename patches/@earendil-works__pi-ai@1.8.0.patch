@@ -1,0 +1,135 @@
+diff --git a/dist/api/google-generative-ai.js b/dist/api/google-generative-ai.js
+index 47af0d3639901242edf46d10be52e4d817126892..97a4ffc28440b179b0dc54f45576ec7f82d1b46b 100644
+--- a/dist/api/google-generative-ai.js
++++ b/dist/api/google-generative-ai.js
+@@ -11,6 +11,97 @@ import { convertMessages, convertTools, formatGooglePromptBlockError, getDisable
+ import { buildBaseOptions } from "./simple-options.js";
+ // Counter for generating unique tool call IDs
+ let toolCallCounter = 0;
++/** Reassembles the adjacent, ID-less function-call parts observed on the Neon gateway. */
++function* assembleNeonParts(candidate, state) {
++    const parts = candidate?.content?.parts ?? [];
++    const candidateIndex = candidate?.index ?? 0;
++    for (const part of parts) {
++        const call = part.functionCall;
++        const splitCall = parts.length === 1 && isNeonCallPart(part);
++        if (call && (typeof call.name !== "string" || !call.name.trim())) {
++            if (!splitCall || call.name !== "" || state.pending?.candidateIndex !== candidateIndex) {
++                throw new Error("Google returned an unmatched function call continuation");
++            }
++            appendNeonArguments(state.pending, part);
++            continue;
++        }
++        if (state.pending) {
++            yield completeNeonCall(state);
++        }
++        if (splitCall && Object.keys(call.args).length === 0) {
++            state.pending = { call, candidateIndex, signature: part.thoughtSignature, fragments: [], args: undefined };
++        }
++        else {
++            yield part;
++        }
++    }
++    if (state.pending && candidate?.finishReason) {
++        if (candidate.finishReason === "STOP") {
++            if (state.pending.candidateIndex !== candidateIndex) {
++                throw new Error("Google finished a different candidate during a function call");
++            }
++            yield completeNeonCall(state);
++        }
++        else {
++            state.pending = undefined;
++        }
++    }
++}
++/** Recognizes the gateway's args-only framing and excludes explicit IDs and continuation fields. */
++function isNeonCallPart(part) {
++    const call = part.functionCall;
++    return call && isArgumentObject(call.args) &&
++        Object.keys(call).every((key) => key === "name" || key === "args") &&
++        Object.keys(part).every((key) => key === "functionCall" || key === "thoughtSignature");
++}
++/** Accepts one structured argument object or a sequence of JSON text fragments. */
++function appendNeonArguments(pending, part) {
++    const signature = part.thoughtSignature;
++    if (signature) {
++        if (pending.signature && pending.signature !== signature) {
++            throw new Error("Google returned conflicting function call signatures");
++        }
++        pending.signature = signature;
++    }
++    const args = part.functionCall.args;
++    const keys = Object.keys(args);
++    if (keys.length === 0) {
++        return;
++    }
++    if (pending.args) {
++        throw new Error("Google returned overlapping function call arguments");
++    }
++    if (keys.length === 1 && typeof args.arguments === "string") {
++        pending.fragments.push(args.arguments);
++    }
++    else if (pending.fragments.length === 0) {
++        pending.args = args;
++    }
++    else {
++        throw new Error("Google mixed function call argument formats");
++    }
++}
++/** Emits a complete call with strictly parsed arguments at the next call or response boundary. */
++function completeNeonCall(state) {
++    const { call, signature, fragments, args } = state.pending;
++    state.pending = undefined;
++    let parameters = args ?? {};
++    if (fragments.length > 0) {
++        try {
++            parameters = JSON.parse(fragments.join(""));
++        }
++        catch {
++            throw new Error("Google returned incomplete or invalid function call arguments");
++        }
++        if (!isArgumentObject(parameters)) {
++            throw new Error("Google returned function call arguments that are not a JSON object");
++        }
++    }
++    return { functionCall: { ...call, args: parameters }, thoughtSignature: signature };
++}
++function isArgumentObject(value) {
++    return value !== null && typeof value === "object" && !Array.isArray(value);
++}
+ export const stream = (model, context, options) => {
+     const stream = new AssistantMessageEventStream();
+     const normalizedContext = collapseSystemMessages(context);
+@@ -50,6 +141,10 @@ export const stream = (model, context, options) => {
+             let promptBlockError;
+             const blocks = output.content;
+             const blockIndex = () => blocks.length - 1;
++            // Limit the observed gateway framing to Neon on a custom Google endpoint.
++            const useNeonGatewayFraming = model.id === "gemini-4-neon" && model.baseUrl &&
++                new URL(model.baseUrl).hostname !== "generativelanguage.googleapis.com";
++            const neonCalls = useNeonGatewayFraming ? { pending: undefined } : undefined;
+             for await (const chunk of googleStream) {
+                 await options?.onProviderStreamEvent?.(chunk, model);
+                 receivedChunkCount++;
+@@ -60,8 +155,9 @@ export const stream = (model, context, options) => {
+                 // used to identify each response. Keep the first non-empty one from the stream.
+                 output.responseId ||= chunk.responseId;
+                 const candidate = chunk.candidates?.[0];
+-                if (candidate?.content?.parts) {
+-                    for (const part of candidate.content.parts) {
++                const parts = neonCalls ? assembleNeonParts(candidate, neonCalls) : candidate?.content?.parts;
++                if (parts) {
++                    for (const part of parts) {
+                         if (part.text !== undefined) {
+                             const isThinking = isThinkingPart(part);
+                             if (!currentBlock ||
+@@ -209,6 +305,9 @@ export const stream = (model, context, options) => {
+             if (options?.signal?.aborted) {
+                 throw new Error("Request was aborted");
+             }
++            if (neonCalls?.pending) {
++                throw new Error("Google stream ended during a function call");
++            }
+             if (output.stopReason === "pending") {
+                 if (promptBlockError)
+                     throw new Error(promptBlockError);
