@@ -32,5 +32,6 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-notification = "2.8.1"
 tauri-plugin-shell = "2.6.0"
 tauri-plugin-single-instance = "2.5.5"
-tauri-plugin-updater = "2.14.1"
+# Local copy adds bounded-memory file downloads and installation.
+tauri-plugin-updater = { version = "=2.14.1", path = "vendor/tauri-plugin-updater" }
 uuid = { version = "1", features = ["v4"] }

@@ -50,9 +50,14 @@ pnpm version:set 0.1.5
 
 正式桌面版每次启动进程时会在后台查询 [GitHub Releases 的最新正式版](https://api.github.com/repos/eraticx/meerkat/releases/latest)，按 SemVer 比较发布标签与应用版本。恢复托盘窗口不会重复检查，开发版不自动检查。用户也可从「设置 → 关于」或 macOS 应用菜单手动检查，进行中的请求会复用。
 
-发现新版后自动下载该发布 tag 对应的平台更新包。下载进度显示于关于页；自动下载进行时启动不等待，完成后提醒用户。更新包只有通过 Tauri updater 公钥验签后才保存在当前应用进程的内存中，并显示「立即更新」。用户可稍后从「设置 → 关于」安装；未确认前不会安装、退出或重启。完全退出应用后该内存包不保留，再次打开时会重新检查和下载。
+发现新版后，应用在后台分块下载该发布 tag 对应的平台更新包。关于页显示进度。更新包写入 `~/.meerkat/updates/` 下由当前进程持有的临时文件，开发版使用 `~/.meerkat-dev/updates/`。应用同时用内置公钥流式验证 Minisign 预哈希签名，下载和验签均成功后显示「立即更新」。用户可稍后从「设置 → 关于」确认安装。下载失败、候选版本变化或应用退出时释放待安装文件，下次从头下载。
 
-macOS 使用 `.app.tar.gz` 更新包就地替换应用 bundle，并通过 Tauri 重启流程重新启动；Windows 使用已签名的 NSIS `.exe` 更新包，点击安装后会先按 Backend 生命周期请求并等待 Backend 退出，再启动 NSIS 安装器。安装器会退出应用并按安装模式重新启动应用。
+安装前再次分块验签。验签失败会丢弃待安装文件，用户可重试下载。平台安装失败时可用同一文件重试安装。
+
+- macOS 直接从 `.app.tar.gz` 文件流解包，通过 Tauri 替换应用 bundle，失败时回滚，成功后重启。
+- Windows 分块复制为供系统启动的临时 `.exe`，因此安装阶段会短暂占用两份更新包的空间。应用验签该安装器并等待 Backend 退出后，启动 NSIS 并退出，随后由安装器按安装模式重新启动应用。
+
+[本地 Tauri updater 扩展](../../apps/desktop/src-tauri/vendor/tauri-plugin-updater/README.md)
 
 若当前安装包未配置更新公钥、目标版本没有匹配当前平台的签名产物，或网络与验签失败，关于页会区分具体原因并保留前往 GitHub release 的手动回退（可重试场景同时提供重试），不安装未验签的文件。首个包含 updater 公钥的版本仍需先手动安装；之后客户端才会应用内更新。updater 资源签名与 Apple Developer ID 签名、公证及 Windows Authenticode 不同，不能消除 Gatekeeper/SmartScreen 提示。
 
