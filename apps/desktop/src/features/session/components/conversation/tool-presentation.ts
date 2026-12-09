@@ -154,7 +154,6 @@ type ToolPresentation = {
   label: string;
   target: string | null;
   scope?: string | null;
-  category: string;
   icon: ToolIcon;
 };
 
@@ -163,53 +162,11 @@ function listSeparator(): string {
 }
 
 /**
- * 用脚本内部真实子调用描述 codemode 调用，避免父行只显示固定文案。
- * @param tool 带 children 的脚本调用；无子调用时返回 null，由调用方回退默认文案。
- * @param active 当前轮是否仍在执行；仅 active 时才展示正在运行的子操作。
- * @param category 已本地化的父调用类别。
- * @return 运行中返回最近运行的子操作；结束后返回按类别聚合的计数和首个子调用目标。
+ * 根据单条调用的真实状态生成工具行文案。
+ * @param tool 调用名称、参数及结果状态。
+ * @param active 所属轮次是否仍在执行。
+ * @returns 本地化状态、参数摘要及对应图标。
  */
-function presentScriptChildren(
-  tool: SessionToolView,
-  active: boolean,
-  category: string,
-): ToolPresentation | null {
-  const children = tool.children ?? [];
-  if (!children.length) return null;
-  const childActive = active && tool.status !== "completed";
-  if (childActive) {
-    const current = children.findLast((child) => child.status === "running");
-    if (!current) return null;
-    const { label, target, scope } = presentTool(current, true);
-    return { label, target, ...(scope ? { scope } : {}), category, icon: "terminal" };
-  }
-  const counts = new Map<string, number>();
-  for (const child of children) {
-    const childCategory = presentTool(child, false).category;
-    counts.set(childCategory, (counts.get(childCategory) ?? 0) + 1);
-  }
-  const summary = [...counts]
-    .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
-    .join(listSeparator());
-  const prefix =
-    tool.isError === true ? t("脚本执行失败") : tool.isError === false ? t("脚本") : null;
-  const firstTarget = children
-    .map((child) => presentTool(child, false).target)
-    .find((target): target is string => Boolean(target));
-  const target = firstTarget
-    ? children.length > 1
-      ? t("{target} 等 {count} 项", { target: firstTarget, count: children.length })
-      : firstTarget
-    : null;
-  return {
-    label: prefix ? `${prefix} · ${summary}` : summary,
-    target,
-    category,
-    icon: "terminal",
-  };
-}
-
-/** Describes one call from its actual name, arguments and lifecycle without inferring success. */
 export function presentTool(tool: SessionToolView, active: boolean): ToolPresentation {
   const kind = TOOL_KINDS[tool.toolName.toLowerCase()];
   if (!kind) {
@@ -225,13 +182,9 @@ export function presentTool(tool: SessionToolView, active: boolean): ToolPresent
               : tool.status === "completed"
                 ? t("已调用工具")
                 : t("工具结果未记录");
-    return { label, target: tool.toolName, category: t("工具调用"), icon: "tool" };
+    return { label, target: tool.toolName, icon: "tool" };
   }
   const category = t(kind.category);
-  if (tool.toolName.toLowerCase() === "codemode" && tool.status !== "preparing") {
-    const script = presentScriptChildren(tool, active, category);
-    if (script) return script;
-  }
   const label =
     active && tool.status === "preparing"
       ? `${t("正在生成工具参数")} · ${category}`
@@ -253,39 +206,51 @@ export function presentTool(tool: SessionToolView, active: boolean): ToolPresent
     label,
     target: toolTarget(tool, kind.targetKey),
     ...(scope ? { scope } : {}),
-    category,
     icon: kind.icon,
   };
 }
 
-/** Summarizes distinct operations and active calls while counting invocation IDs once. */
+/**
+ * 汇总工具组的调用次数、展开列表中的操作类别和当前进度。
+ * @param tools 原始顶层调用，按身份去重统计总次数。
+ * @param visibleTools 列表中的同级调用，按呈现顺序统计类别频次。
+ * @param active 当前分组是否仍在执行。
+ * @returns 本地化的摘要标题与顶层调用总次数。
+ */
 export function presentToolGroup(
   tools: readonly SessionToolView[],
+  visibleTools: readonly SessionToolView[],
   active: boolean,
-): { label: string; count: string; running: number } {
+): { label: string; count: string } {
   const unique = [...new Map(tools.map((tool) => [tool.key, tool])).values()];
   const running = active ? unique.filter((tool) => tool.status === "running") : [];
-  // 分组标题合并脚本子调用的类别；调用计数仍只统计顶层调用。
-  const categories = [
-    ...new Set(
-      unique.flatMap((tool) => [
-        presentTool(tool, active).category,
-        ...(tool.children ?? []).map((child) => presentTool(child, false).category),
-      ]),
-    ),
-  ];
-  const separator = listSeparator();
-  const current =
+  const root =
     running.at(-1) ??
     (active
       ? unique.findLast((tool) => tool.status === "preparing" || tool.status === "pending")
       : undefined);
-  const label = current
-    ? running.length > 1
-      ? t("{count} 项操作正在执行", { count: running.length })
-      : [presentTool(current, true).label, presentTool(current, true).target]
-          .filter(Boolean)
-          .join(" ")
-    : categories.join(separator);
-  return { label, count: t("{count} 次调用", { count: unique.length }), running: running.length };
+
+  let label: string;
+  if (running.length > 1) {
+    label = t("{count} 项操作正在执行", { count: running.length });
+  } else if (root) {
+    let current: SessionToolView = root;
+    while (current.toolName.toLowerCase() === "codemode" && current.status !== "preparing") {
+      const child = current.children?.findLast((tool) => tool.status === "running");
+      if (!child) break;
+      current = child;
+    }
+    const presentation = presentTool(current, true);
+    label = [presentation.label, presentation.target].filter(Boolean).join(" ");
+  } else {
+    const counts = new Map<string, number>();
+    for (const tool of visibleTools) {
+      const category = t(TOOL_KINDS[tool.toolName.toLowerCase()]?.category ?? "工具调用");
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+    }
+    label = [...counts]
+      .map(([category, count]) => (count > 1 ? `${category} ×${count}` : category))
+      .join(listSeparator());
+  }
+  return { label, count: t("{count} 次调用", { count: unique.length }) };
 }

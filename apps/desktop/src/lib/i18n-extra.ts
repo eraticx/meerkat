@@ -36,11 +36,6 @@ export const extraMessages = {
   正在执行脚本: { en: "Running script", "zh-CN": "正在执行脚本" },
   脚本执行完成: { en: "Script completed", "zh-CN": "脚本执行完成" },
   脚本执行失败: { en: "Script failed", "zh-CN": "脚本执行失败" },
-  脚本: { en: "Script", "zh-CN": "脚本" },
-  "{target} 等 {count} 项": {
-    en: "{target} ({count} items)",
-    "zh-CN": "{target} 等 {count} 项",
-  },
   执行结果未知: { en: "Execution outcome unknown", "zh-CN": "执行结果未知" },
   工具调用失败: { en: "Tool call failed", "zh-CN": "工具调用失败" },
   图片生成: { en: "Image generation", "zh-CN": "图片生成" },
