@@ -8,14 +8,20 @@ export type UpdateDownloadFailureReason =
   "not-configured" | "package-unavailable" | "verification-failed" | "download-failed";
 
 type AppUpdateState =
-  | { phase: "idle" | "checking" | "current" | "check-failed" }
+  | { phase: "idle" | "checking" | "current" | "check-failed" | "cancelled" }
   | {
       phase: "available";
       tag: string;
       downloadFailed: boolean;
       failureReason?: UpdateDownloadFailureReason;
     }
-  | { phase: "downloading"; tag: string; downloaded: number; total: number | null }
+  | {
+      phase: "downloading" | "cancelling";
+      tag: string;
+      downloadId: number | null;
+      downloaded: number;
+      total: number | null;
+    }
   | { phase: "ready"; tag: string; installFailed?: boolean }
   | { phase: "installing"; tag: string };
 
@@ -92,7 +98,9 @@ export function checkForAppUpdate(): Promise<string | null> {
       }
 
       useAppUpdateStore.setState({ update: { phase: "available", tag, downloadFailed: false } });
-      await downloadAppUpdate(tag);
+      const showPrompt = await downloadAppUpdate(tag);
+      if (!showPrompt) return tag;
+
       const update = useAppUpdateStore.getState().update;
       const ready = update.phase === "ready";
       const failureReason = update.phase === "available" ? update.failureReason : undefined;
@@ -124,27 +132,60 @@ export function checkForAppUpdate(): Promise<string | null> {
   return pendingCheck;
 }
 
-async function downloadAppUpdate(tag: string): Promise<void> {
+/** Downloads the checked release and returns whether to show the follow-up dialog. */
+async function downloadAppUpdate(tag: string): Promise<boolean> {
   useAppUpdateStore.setState({
-    update: { phase: "downloading", tag, downloaded: 0, total: null },
+    update: { phase: "downloading", tag, downloadId: null, downloaded: 0, total: null },
   });
   const onProgress = new Channel<UpdateDownloadProgress>();
   onProgress.onmessage = (progress) => {
-    if (progress.tag !== tag) return;
-    // Channel 消息与命令响应走独立通道，晚到的进度不得覆盖已完成或已失败的状态。
-    if (useAppUpdateStore.getState().update.phase !== "downloading") return;
-    useAppUpdateStore.setState({ update: { phase: "downloading", ...progress } });
+    if (progress.tag !== tag || useAppUpdateStore.getState().update.phase !== "downloading") return;
+    useAppUpdateStore.setState({
+      update: { phase: "downloading", downloadId: onProgress.id, ...progress },
+    });
   };
 
+  let outcome: AppUpdateState;
   try {
     await invoke("download_update", { tag, onProgress });
-    useAppUpdateStore.setState({ update: { phase: "ready", tag } });
+    outcome = { phase: "ready", tag };
   } catch (error: unknown) {
-    const { reason, detail } = parseDownloadError(error);
-    console.error(`[meerkat] Update download failed (${tag}, ${reason}):`, detail);
-    useAppUpdateStore.setState({
-      update: { phase: "available", tag, downloadFailed: true, failureReason: reason },
-    });
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "cancelled"
+    ) {
+      outcome = { phase: "cancelled" };
+    } else {
+      const { reason, detail } = parseDownloadError(error);
+      console.error(`[meerkat] Update download failed (${tag}, ${reason}):`, detail);
+      outcome = { phase: "available", tag, downloadFailed: true, failureReason: reason };
+    }
+  } finally {
+    // Channel 消息可能晚于命令响应到达，也可能跨到同一版本的下一次下载。
+    onProgress.onmessage = () => undefined;
+  }
+
+  const cancelling = useAppUpdateStore.getState().update.phase === "cancelling";
+  useAppUpdateStore.setState({ update: outcome });
+  return !cancelling && outcome.phase !== "cancelled";
+}
+
+/** Signals the active native download. Its response determines the final state. */
+export async function cancelAppUpdateDownload(): Promise<void> {
+  const { update } = useAppUpdateStore.getState();
+  if (update.phase !== "downloading" || update.downloadId === null) return;
+
+  useAppUpdateStore.setState({ update: { ...update, phase: "cancelling" } });
+  try {
+    await invoke("cancel_update_download", { downloadId: update.downloadId });
+  } catch (error: unknown) {
+    console.error("[meerkat] Cancel update download failed:", error);
+    const current = useAppUpdateStore.getState().update;
+    if (current.phase === "cancelling" && current.downloadId === update.downloadId) {
+      useAppUpdateStore.setState({ update });
+    }
   }
 }
 

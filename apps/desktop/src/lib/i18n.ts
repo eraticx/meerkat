@@ -63,13 +63,13 @@ const messages = {
   取消归档项目: { en: "Unarchive project", "zh-CN": "取消归档项目" },
   删除项目: { en: "Delete project", "zh-CN": "删除项目" },
   全部删除: { en: "Delete all", "zh-CN": "全部删除" },
-  "确定删除这条对话吗？此操作无法撤销。": {
-    en: "Delete this conversation permanently? This cannot be undone.",
-    "zh-CN": "确定删除这条对话吗？此操作无法撤销。",
+  "删除对话「{name}」？": {
+    en: "Delete conversation “{name}”?",
+    "zh-CN": "删除对话「{name}」？",
   },
-  "确定删除该项目及其全部对话吗？本地代码文件不会被删除，此操作无法撤销。": {
-    en: "Delete this project and all its conversations? Local code files will be kept. This cannot be undone.",
-    "zh-CN": "确定删除该项目及其全部对话吗？本地代码文件不会被删除，此操作无法撤销。",
+  "对话将被永久删除。": {
+    en: "This conversation will be permanently deleted.",
+    "zh-CN": "对话将被永久删除。",
   },
   "确定删除全部已归档对话和项目吗？已归档项目下的全部对话也会被删除，此操作无法撤销。": {
     en: "Delete all archived conversations and projects? This also deletes every conversation in archived projects. This cannot be undone.",

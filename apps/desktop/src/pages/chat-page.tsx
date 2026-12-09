@@ -17,6 +17,7 @@ import {
 } from "@/features/session/components/chat-layout";
 import { SessionHeader } from "@/features/session/components/session-header";
 import { CreateProjectDialog } from "@/features/project/components/create-project-dialog";
+import { DeleteProjectDialog } from "@/features/project/components/delete-project-dialog";
 import { EditProjectDialog } from "@/features/project/components/edit-project-dialog";
 import { SessionComposer } from "@/features/session/components/composer/session-composer";
 import { SessionMessages } from "@/features/session/components/conversation/session-messages";
@@ -48,6 +49,8 @@ export function ChatPage({ workspace }: ChatPageProps) {
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const [isDeletingProject, setIsDeletingProject] = useState(false);
   const layoutRef = useRef<HTMLDivElement>(null);
   const [layoutWidth, setLayoutWidth] = useState(800);
   const sidebarWidth = useUiStore((state) => state.sidebarWidth);
@@ -113,16 +116,26 @@ export function ChatPage({ workspace }: ChatPageProps) {
 
   const handleCreateProject = () => setIsCreatingProject(true);
 
-  const handleDeleteProject = async (projectId: string) => {
-    if (
-      window.confirm("确定要移除该项目吗？项目下的全部会话会被一并删除，本地项目文件不会被删除。")
-    ) {
-      try {
-        await deleteProject(projectId);
-        window.location.reload();
-      } catch (cause) {
-        workspace.setError(String(cause));
-      }
+  const requestProjectDeletion = (projectId: string) => {
+    if (isDeletingProject) return;
+    const project = workspace.projects.find(({ id }) => id === projectId);
+    if (project) setProjectToDelete((current) => current ?? project);
+  };
+
+  /** 提交确认框中显示的项目 ID，并立即结束本次确认。 */
+  const confirmProjectDeletion = async () => {
+    if (!projectToDelete || isDeletingProject) return;
+    const { id } = projectToDelete;
+    setProjectToDelete(null);
+    setIsDeletingProject(true);
+    workspace.setError(null);
+    try {
+      await deleteProject(id);
+      window.location.reload();
+    } catch (cause) {
+      workspace.setError(String(cause));
+    } finally {
+      setIsDeletingProject(false);
     }
   };
 
@@ -179,7 +192,8 @@ export function ChatPage({ workspace }: ChatPageProps) {
             workspace.isLoading ||
             workspace.isMutating ||
             workspace.isSorting ||
-            creation.isSubmitting
+            creation.isSubmitting ||
+            isDeletingProject
           }
           onReorderProjects={(ids) => void workspace.sortProjects(ids)}
           onReorderSessions={(projectId, ids) => void workspace.sortSessions(projectId, ids)}
@@ -193,7 +207,7 @@ export function ChatPage({ workspace }: ChatPageProps) {
           onArchiveProject={(id) => void workspace.archiveProject(id)}
           onCreateProject={handleCreateProject}
           onEditProject={setEditingProject}
-          onDeleteProject={handleDeleteProject}
+          onDeleteProject={requestProjectDeletion}
           onOpenVideoProject={openVideoProject}
         />
       </div>
@@ -391,6 +405,12 @@ export function ChatPage({ workspace }: ChatPageProps) {
           }}
         />
       ) : null}
+
+      <DeleteProjectDialog
+        project={projectToDelete}
+        onCancel={() => setProjectToDelete(null)}
+        onConfirm={() => void confirmProjectDeletion()}
+      />
 
       {editingProject ? (
         <EditProjectDialog
