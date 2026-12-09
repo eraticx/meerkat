@@ -331,7 +331,7 @@ export function SessionSidebar({
                       </button>
 
                       <div className="flex items-center gap-0.5">
-                        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 has-data-[popup-open]:opacity-100">
                           {onArchiveProject ? (
                             <SidebarTooltip
                               label="归档项目"
@@ -349,6 +349,7 @@ export function SessionSidebar({
                             />
                           ) : null}
                           <ProjectActionMenu
+                            projectName={project.name}
                             disabled={disabled}
                             pinned={project.pinned}
                             onPin={() => onPinProject(project.id, !project.pinned)}

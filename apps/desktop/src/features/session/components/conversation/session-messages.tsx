@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { Bot, LoaderCircle } from "lucide-react";
 
 import type {
@@ -30,7 +30,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { ResponseSelectionMenu } from "@/features/session/components/conversation/response-selection-menu";
-import { t, useLocaleStore } from "@/lib/i18n";
+import { t, useLocaleStore, useTranslation } from "@/lib/i18n";
 import { useConversationScroll } from "@/features/session/hooks/conversation/use-conversation-scroll";
 import type { SessionToolView } from "@/features/session/state/session-store";
 import { useContinuationHistory } from "@/features/session/hooks/conversation/use-continuation-history";
@@ -80,15 +80,41 @@ const AUTO_LOAD_HISTORY_TOP_THRESHOLD = 128;
 
 /** 为每个独立会话视口管理滚动状态；空白会话原地创建时沿用同一键避免重挂载闪烁。 */
 export function SessionMessages(props: SessionMessagesProps) {
+  return <SessionMessageViewport key={props.workspace.conversationViewKey} {...props} />;
+}
+
+/** 缓存历史仍需渲染 Markdown 和布局；让侧栏与标题先提交新会话的选中态。 */
+function SessionMessageViewport(props: SessionMessagesProps) {
+  const hasCachedHistory = props.workspace.view?.hasHydratedSnapshot && props.entries.length > 0;
+  const readyToRender = useDeferredValue(true, hasCachedHistory ? false : undefined);
+  if (!readyToRender) return <SessionMessagesLoading delayed />;
+
   return (
     <MessageScrollerProvider
-      key={props.workspace.conversationViewKey}
       autoScroll
       defaultScrollPosition="last-anchor"
       scrollEdgeThreshold={32}
     >
       <SessionMessageList {...props} />
     </MessageScrollerProvider>
+  );
+}
+
+/** 共用首屏加载提示；delayed 给能快速挂载的缓存列表留出时间，避免闪现。 */
+function SessionMessagesLoading({ delayed = false }: { readonly delayed?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className={`flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-muted-foreground${
+        delayed
+          ? " animate-in fade-in fill-mode-both delay-150 duration-100 motion-reduce:duration-0"
+          : ""
+      }`}
+      role="status"
+    >
+      <LoaderCircle className="size-5 motion-safe:animate-spin" aria-hidden="true" />
+      <span className="text-sm">{t("正在加载消息")}</span>
+    </div>
   );
 }
 
@@ -383,19 +409,7 @@ function SessionMessageList({
     ],
   );
 
-  if (showLoading) {
-    return (
-      <div
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-muted-foreground"
-        role="status"
-        aria-live="polite"
-        aria-busy="true"
-      >
-        <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
-        <span className="text-sm">正在加载对话…</span>
-      </div>
-    );
-  }
+  if (showLoading) return <SessionMessagesLoading />;
 
   return (
     <MessageScroller className="min-w-0 flex-1">
