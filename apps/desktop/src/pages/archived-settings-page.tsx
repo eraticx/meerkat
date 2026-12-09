@@ -1,16 +1,29 @@
-import { Menu } from "@base-ui/react/menu";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Folder, LoaderCircle, MoreHorizontal, Trash2 } from "lucide-react";
 
 import { deleteSession, listSessions, updateSession } from "@meerkat/local-client";
 import type { Project, Session } from "@meerkat/protocol";
 
-import { SettingsSidebar } from "@/features/settings/components/settings-sidebar";
+import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { listProjects, deleteProject, setProjectArchived } from "@/features/project/api/projects";
+import { DeleteProjectDialog } from "@/features/project/components/delete-project-dialog";
+import { SettingsSidebar } from "@/features/settings/components/settings-sidebar";
 import { formatDate, t, useLocaleStore } from "@/lib/i18n";
 
 const usesMacOsTitleBarOverlay = navigator.userAgent.includes("Macintosh");
+
+type ArchiveDeletion =
+  | { readonly kind: "project"; readonly project: Project }
+  | { readonly kind: "session"; readonly session: Session }
+  | { readonly kind: "all" };
 
 /** 管理已归档项目、对话和图片创作；删除项目不会删除本地源码文件。 */
 export function ArchivedSettingsPage() {
@@ -20,6 +33,7 @@ export function ArchivedSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deletion, setDeletion] = useState<ArchiveDeletion | null>(null);
 
   const refresh = useCallback(async () => {
     const [nextProjects, nextSessions] = await Promise.all([listProjects(), listSessions()]);
@@ -87,16 +101,35 @@ export function ArchivedSettingsPage() {
     });
   };
 
-  const removeArchivedSession = (sessionId: string) => {
-    if (window.confirm(t("确定删除这条对话吗？此操作无法撤销。")))
-      void perform(() => deleteSession(sessionId));
+  const requestDeletion = (target: ArchiveDeletion) => {
+    if (!busy) setDeletion((current) => current ?? target);
   };
+  const cancelDeletion = () => setDeletion(null);
 
-  const removeProject = async (projectId: string) => {
-    for (const session of sessions.filter((item) => item.projectId === projectId)) {
-      await deleteSession(session.sessionId);
-    }
-    await deleteProject(projectId);
+  /** 只执行当前确认框对应的删除，并通过 perform 同步归档列表。 */
+  const confirmDeletion = () => {
+    if (busy || !deletion) return;
+    setDeletion(null);
+    void perform(async () => {
+      if (deletion.kind === "session") {
+        await deleteSession(deletion.session.sessionId);
+        return;
+      }
+      if (deletion.kind === "project") {
+        const projectId = deletion.project.id;
+        for (const session of sessions.filter((item) => item.projectId === projectId)) {
+          await deleteSession(session.sessionId);
+        }
+        await deleteProject(projectId);
+        return;
+      }
+      for (const session of archivedSessions) {
+        await deleteSession(session.sessionId);
+      }
+      for (const project of archivedProjects) {
+        await deleteProject(project.id);
+      }
+    });
   };
 
   return (
@@ -116,23 +149,9 @@ export function ArchivedSettingsPage() {
               variant="destructive"
               size="sm"
               disabled={busy}
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    t(
-                      "确定删除全部已归档对话和项目吗？已归档项目下的全部对话也会被删除，此操作无法撤销。",
-                    ),
-                  )
-                )
-                  return;
-                void perform(async () => {
-                  for (const session of archivedSessions) {
-                    await deleteSession(session.sessionId);
-                  }
-                  for (const project of archivedProjects) {
-                    await deleteProject(project.id);
-                  }
-                });
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                requestDeletion({ kind: "all" });
               }}
             >
               <Trash2 className="size-4" />
@@ -171,7 +190,7 @@ export function ArchivedSettingsPage() {
                           session={session}
                           busy={busy}
                           onRestore={() => restoreSession(session)}
-                          onDelete={() => removeArchivedSession(session.sessionId)}
+                          onDelete={() => requestDeletion({ kind: "session", session })}
                         />
                       ))}
                     </div>
@@ -188,54 +207,16 @@ export function ArchivedSettingsPage() {
                         {t("{count} 条对话", { count: groupSessions.length })}
                       </span>
                       {project.archived ? (
-                        <Menu.Root modal={false} disabled={busy}>
-                          <Menu.Trigger
-                            type="button"
-                            disabled={busy}
-                            aria-label={`${t("项目菜单")} ${project.name}`}
-                            className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 data-popup-open:bg-muted"
-                          >
-                            <MoreHorizontal className="size-4" />
-                          </Menu.Trigger>
-                          <Menu.Portal>
-                            <Menu.Positioner
-                              side="bottom"
-                              align="end"
-                              sideOffset={6}
-                              className="z-50 outline-hidden"
-                            >
-                              <Menu.Popup className="w-36 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md outline-none">
-                                <Menu.Item
-                                  label={t("取消归档项目")}
-                                  onClick={() =>
-                                    void perform(async () => {
-                                      await setProjectArchived(project.id, false);
-                                    })
-                                  }
-                                  className="flex w-full cursor-default items-center rounded-sm px-2 py-1.5 outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
-                                >
-                                  {t("取消归档项目")}
-                                </Menu.Item>
-                                <Menu.Item
-                                  label={t("删除项目")}
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        t(
-                                          "确定删除该项目及其全部对话吗？本地代码文件不会被删除，此操作无法撤销。",
-                                        ),
-                                      )
-                                    )
-                                      void perform(() => removeProject(project.id));
-                                  }}
-                                  className="flex w-full cursor-default items-center rounded-sm px-2 py-1.5 text-destructive outline-none data-highlighted:bg-destructive/10"
-                                >
-                                  {t("删除项目")}
-                                </Menu.Item>
-                              </Menu.Popup>
-                            </Menu.Positioner>
-                          </Menu.Portal>
-                        </Menu.Root>
+                        <ArchivedProjectMenu
+                          projectName={project.name}
+                          disabled={busy}
+                          onRestore={() =>
+                            void perform(async () => {
+                              await setProjectArchived(project.id, false);
+                            })
+                          }
+                          onDelete={() => requestDeletion({ kind: "project", project })}
+                        />
                       ) : null}
                     </div>
                     <div className="overflow-hidden rounded-md border border-border/80">
@@ -250,7 +231,7 @@ export function ArchivedSettingsPage() {
                             session={session}
                             busy={busy}
                             onRestore={() => restoreSession(session)}
-                            onDelete={() => removeArchivedSession(session.sessionId)}
+                            onDelete={() => requestDeletion({ kind: "session", session })}
                           />
                         ))
                       )}
@@ -265,7 +246,75 @@ export function ArchivedSettingsPage() {
           </div>
         </div>
       </main>
+      {deletion?.kind === "project" ? (
+        <DeleteProjectDialog
+          project={deletion.project}
+          onCancel={cancelDeletion}
+          onConfirm={confirmDeletion}
+        />
+      ) : deletion?.kind === "session" ? (
+        <DeleteConfirmationDialog
+          title={t("删除对话「{name}」？", {
+            name: deletion.session.name ?? t("未命名会话"),
+          })}
+          description={t("对话将被永久删除。")}
+          onCancel={cancelDeletion}
+          onConfirm={confirmDeletion}
+        />
+      ) : deletion?.kind === "all" ? (
+        <DeleteConfirmationDialog
+          title={t("全部删除")}
+          description={t(
+            "确定删除全部已归档对话和项目吗？已归档项目下的全部对话也会被删除，此操作无法撤销。",
+          )}
+          actionLabel={t("全部删除")}
+          onCancel={cancelDeletion}
+          onConfirm={confirmDeletion}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** 提供已归档项目的恢复与删除入口。 */
+function ArchivedProjectMenu({
+  projectName,
+  disabled,
+  onRestore,
+  onDelete,
+}: {
+  readonly projectName: string;
+  readonly disabled: boolean;
+  readonly onRestore: () => void;
+  readonly onDelete: () => void;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <DropdownMenu modal={false} disabled={disabled}>
+      <DropdownMenuTrigger
+        ref={triggerRef}
+        render={<Button variant="ghost" size="icon" />}
+        aria-label={t("{name}的菜单", { name: projectName })}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-max">
+        <DropdownMenuItem onClick={onRestore}>{t("取消归档项目")}</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          onClick={() => {
+            // 给后续的确认框提供一个可以恢复的焦点。
+            triggerRef.current?.focus({ preventScroll: true });
+            onDelete();
+          }}
+        >
+          {t("删除项目")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -304,7 +353,10 @@ function ArchivedSessionRow({
         aria-label={`${t("删除")} ${name}`}
         className="text-muted-foreground hover:text-destructive"
         disabled={busy}
-        onClick={onDelete}
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          onDelete();
+        }}
       >
         <Trash2 />
       </Button>

@@ -7,6 +7,9 @@ export const appUpdateMessages = {
     en: "Downloading {percent}%",
     "zh-CN": "下载进度 {percent}%",
   },
+  取消下载: { en: "Cancel download", "zh-CN": "取消下载" },
+  正在取消下载: { en: "Canceling download", "zh-CN": "正在取消下载" },
+  已取消下载: { en: "Download canceled", "zh-CN": "已取消下载" },
   "新版已下载，可立即更新。": {
     en: "The new version is downloaded and ready to install.",
     "zh-CN": "新版已下载，可立即更新。",

@@ -85,6 +85,7 @@ pub fn run() {
             open_external_url,
             updater::check_update,
             updater::download_update,
+            updater::cancel_update_download,
             updater::install_update,
             updater::open_update_release
         ])

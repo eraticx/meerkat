@@ -1,9 +1,19 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    future::{poll_fn, Future},
+    pin::pin,
+    sync::Mutex,
+    task::Poll,
+    time::Duration,
+};
 
 use crate::backend;
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use tauri::{ipc::Channel, AppHandle, Manager, State};
+use tauri::{
+    async_runtime::{channel, Sender},
+    ipc::Channel,
+    AppHandle, Manager, State,
+};
 use tauri_plugin_updater::{DownloadedPackage, Error as UpdaterError, Update, Updater, UpdaterExt};
 
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/eraticx/meerkat/releases/latest";
@@ -22,11 +32,17 @@ struct DownloadedUpdate {
     package: DownloadedPackage,
 }
 
-/** Owns a verified temporary update file until installation, replacement or process exit. */
+struct ActiveDownload {
+    id: u32,
+    cancel: Sender<()>,
+}
+
+/// Owns the active download and the verified temporary package pending installation.
 #[derive(Default)]
 pub(crate) struct UpdateManager {
     operation: tauri::async_runtime::Mutex<()>,
     candidate: Mutex<Option<String>>,
+    active_download: Mutex<Option<ActiveDownload>>,
     downloaded: Mutex<Option<DownloadedUpdate>>,
 }
 
@@ -45,6 +61,7 @@ pub(crate) enum UpdateDownloadErrorCode {
     PackageUnavailable,
     VerificationFailed,
     DownloadFailed,
+    Cancelled,
 }
 
 #[derive(Serialize)]
@@ -60,6 +77,14 @@ impl UpdateDownloadError {
             code,
             message: message.into(),
         }
+    }
+
+    fn state_unavailable() -> Self {
+        Self::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
+    }
+
+    fn cancelled() -> Self {
+        Self::new(UpdateDownloadErrorCode::Cancelled, "已取消更新下载。")
     }
 
     fn from_updater_error(error: UpdaterError) -> Self {
@@ -139,8 +164,8 @@ pub(crate) async fn check_update(
 
 /// Streams the checked release to a temporary file and verifies it with the embedded public key.
 ///
-/// Returns structured error codes so the UI can distinguish unconfigured builds, missing platform
-/// packages, signature verification failures, and retryable download failures.
+/// Returns structured errors for cancellation, unavailable packages, and download or signature
+/// failures. Only a successfully completed, verified download becomes available for installation.
 #[tauri::command]
 pub(crate) async fn download_update(
     app: AppHandle,
@@ -152,9 +177,7 @@ pub(crate) async fn download_update(
     let is_candidate = manager
         .candidate
         .lock()
-        .map_err(|_| {
-            UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
-        })?
+        .map_err(|_| UpdateDownloadError::state_unavailable())?
         .as_deref()
         == Some(tag.as_str());
     if !is_candidate {
@@ -166,14 +189,80 @@ pub(crate) async fn download_update(
     if manager
         .downloaded
         .lock()
-        .map_err(|_| {
-            UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
-        })?
+        .map_err(|_| UpdateDownloadError::state_unavailable())?
         .as_ref()
         .is_some_and(|downloaded| downloaded.tag == tag)
     {
         return Ok(());
     }
+
+    let (cancel, mut cancellation) = channel(1);
+    *manager
+        .active_download
+        .lock()
+        .map_err(|_| UpdateDownloadError::state_unavailable())? = Some(ActiveDownload {
+        id: on_progress.id(),
+        cancel,
+    });
+    let result = {
+        let mut download = pin!(fetch_update_package(&app, tag, on_progress));
+        // Wake on cancellation even when the network is stalled. Dropping the future releases
+        // the HTTP response and any temporary package file it holds.
+        poll_fn(|cx| {
+            if cancellation.poll_recv(cx).is_ready() {
+                return Poll::Ready(Err(UpdateDownloadError::cancelled()));
+            }
+            download.as_mut().poll(cx)
+        })
+        .await
+    };
+    // This is the point at which completion wins over a subsequent cancellation request.
+    if manager
+        .active_download
+        .lock()
+        .map_err(|_| UpdateDownloadError::state_unavailable())?
+        .take()
+        .is_none()
+    {
+        return Err(UpdateDownloadError::cancelled());
+    }
+    let downloaded = result?;
+    *manager
+        .downloaded
+        .lock()
+        .map_err(|_| UpdateDownloadError::state_unavailable())? = Some(downloaded);
+    Ok(())
+}
+
+/// Stops the download identified by its progress channel. If it has already ended, this is a no-op.
+#[tauri::command]
+pub(crate) fn cancel_update_download(
+    manager: State<'_, UpdateManager>,
+    download_id: u32,
+) -> Result<(), UpdateDownloadError> {
+    // This command must be able to abort the task while download_update holds the operation lock.
+    if let Some(download) = manager
+        .active_download
+        .lock()
+        .map_err(|_| UpdateDownloadError::state_unavailable())?
+        .take_if(|download| download.id == download_id)
+    {
+        let _ = download.cancel.try_send(());
+    }
+    Ok(())
+}
+
+async fn fetch_update_package(
+    app: &AppHandle,
+    tag: String,
+    on_progress: Channel<UpdateDownloadProgress>,
+) -> Result<DownloadedUpdate, UpdateDownloadError> {
+    // Let the UI enable cancellation before the manifest or package responds.
+    let _ = on_progress.send(UpdateDownloadProgress {
+        tag: tag.clone(),
+        downloaded: 0,
+        total: None,
+    });
 
     let checked_version = parse_release_tag(&tag).map_err(|error| {
         UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, error.to_string())
@@ -184,7 +273,7 @@ pub(crate) async fn download_update(
             "不支持安装预发布版本。",
         ));
     }
-    let updater = build_updater(&app, &tag).inspect_err(|error| {
+    let updater = build_updater(app, &tag).inspect_err(|error| {
         eprintln!(
             "[meerkat] 初始化自动更新器失败 ({tag}, {:?}): {}",
             error.code, error.message
@@ -259,14 +348,11 @@ pub(crate) async fn download_update(
             download_error
         })?;
 
-    *manager.downloaded.lock().map_err(|_| {
-        UpdateDownloadError::new(UpdateDownloadErrorCode::DownloadFailed, "更新状态不可用。")
-    })? = Some(DownloadedUpdate {
+    Ok(DownloadedUpdate {
         tag,
         update,
         package,
-    });
-    Ok(())
+    })
 }
 
 /// Re-verifies and installs the temporary file for `tag`, then restarts the desktop app.
