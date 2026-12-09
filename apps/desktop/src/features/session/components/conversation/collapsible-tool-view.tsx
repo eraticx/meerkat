@@ -41,6 +41,21 @@ interface CollapsibleToolViewProps {
   readonly onExpandedChange?: (expanded: boolean) => void;
 }
 
+type ToolExecutionRow =
+  | { readonly kind: "tool"; readonly tool: SessionToolView; readonly active: boolean }
+  | Extract<ToolRunItem, { kind: "thinking" }>;
+
+/** 按原顺序投影同级工具行，脚本有子调用时只在失败后保留自身结果入口。 */
+function appendToolRows(rows: ToolExecutionRow[], tool: SessionToolView, active: boolean): void {
+  const children = tool.children ?? [];
+  if (!children.length || tool.toolName.toLowerCase() !== "codemode" || tool.isError === true) {
+    rows.push({ kind: "tool", tool, active });
+  }
+  for (const child of children) {
+    appendToolRows(rows, child, active && tool.status !== "completed");
+  }
+}
+
 const ICONS: Readonly<Record<ReturnType<typeof presentTool>["icon"], LucideIcon>> = {
   file: FileText,
   edit: FilePenLine,
@@ -66,7 +81,11 @@ function getResultContent(value: unknown): string {
     .join("\n");
 }
 
-/** 连续工具与思考按原顺序组成可展开 Trace，展开选择由调用方按工具身份保存。 */
+/**
+ * 展示连续工具与思考的可展开摘要，脚本子调用与直接调用同级。
+ * @param props 原始分组及运行状态。摘要和调用明细的展开选择由调用方分别保存。
+ * @returns 单个独立工具行，或包含同级工具行和思考摘要的 Trace。
+ */
 export function ToolExecutionGroup({
   items,
   active = false,
@@ -85,7 +104,7 @@ export function ToolExecutionGroup({
   const [localOpen, setLocalOpen] = useState(false);
   const isOpen = expanded ?? localOpen;
   const onlyItem = items[0];
-  if (items.length === 1 && onlyItem?.kind === "tool") {
+  if (items.length === 1 && onlyItem?.kind === "tool" && !onlyItem.tool.children?.length) {
     return (
       <CollapsibleToolView
         tool={onlyItem.tool}
@@ -98,8 +117,17 @@ export function ToolExecutionGroup({
       />
     );
   }
-  const tools = items.flatMap((item) => (item.kind === "tool" ? [item.tool] : []));
-  const summary = presentToolGroup(tools, active);
+  const tools: SessionToolView[] = [];
+  const rows: ToolExecutionRow[] = [];
+  for (const item of items) {
+    if (item.kind === "thinking") rows.push(item);
+    else {
+      tools.push(item.tool);
+      appendToolRows(rows, item.tool, active);
+    }
+  }
+  const visibleTools = rows.flatMap((row) => (row.kind === "tool" ? [row.tool] : []));
+  const summary = presentToolGroup(tools, visibleTools, active);
   const waitingTool = active ? tools.findLast((tool) => tool.status === "running") : undefined;
   const isRunning =
     active &&
@@ -136,20 +164,20 @@ export function ToolExecutionGroup({
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="mt-1 max-h-80 space-y-0.5 overflow-y-auto overscroll-contain pl-3">
-          {items.map((item, index) =>
-            item.kind === "tool" ? (
+          {rows.map((row, index) =>
+            row.kind === "tool" ? (
               <CollapsibleToolView
-                key={item.tool.key}
-                tool={item.tool}
-                active={active}
-                expanded={detailExpanded?.(item.tool.key)}
-                onExpandedChange={(next) => onDetailExpandedChange?.(item.tool.key, next)}
+                key={row.tool.key}
+                tool={row.tool}
+                active={row.active}
+                expanded={detailExpanded?.(row.tool.key)}
+                onExpandedChange={(next) => onDetailExpandedChange?.(row.tool.key, next)}
               />
             ) : (
               <ThinkingSummary
-                key={item.id}
-                text={item.text}
-                active={active && index === items.length - 1}
+                key={row.id}
+                text={row.text}
+                active={active && index === rows.length - 1}
                 className="px-1.5 py-1"
               />
             ),
@@ -195,8 +223,9 @@ export function ThinkingSummary({
 }
 
 /**
- * 用 Trace 展示真实调用状态、耗时和输出；结构化传输信息不进入明细。
- * Codemode 有子调用时保留子记录，只有明确失败时才同时显示脚本输出。
+ * 展示一条工具调用的状态、耗时和可展开结果。
+ * @param props 工具视图、活动状态与按调用身份保存的明细展开选择。
+ * @returns 包含文本和未在图片卡片中展示的图片的 Trace 工具行。
  */
 export function CollapsibleToolView({
   tool,
@@ -214,12 +243,8 @@ export function CollapsibleToolView({
   const presentation = presentTool(tool, active);
   const Icon = ICONS[presentation.icon];
   const result = tool.status === "completed" ? tool.result : (tool.partialResult ?? tool.result);
-  const hideScriptOutput =
-    tool.toolName.toLowerCase() === "codemode" &&
-    Boolean(tool.children?.length) &&
-    tool.isError !== true;
-  const output = hideScriptOutput ? "" : getResultContent(result);
-  const imageIds = tool.hideImages || hideScriptOutput ? [] : collectImageIds(result);
+  const output = getResultContent(result);
+  const imageIds = tool.hideImages ? [] : collectImageIds(result);
 
   return (
     <Trace className="my-1 gap-1" data-response-quote-excluded>
@@ -289,20 +314,9 @@ export function CollapsibleToolView({
                 </pre>
               ) : null}
             </div>
-          ) : isRunning || tool.children?.length ? null : (
+          ) : isRunning ? null : (
             <div className="px-1.5 text-[11px] text-muted-foreground">{t("（无输出）")}</div>
           )}
-          {tool.children?.length ? (
-            <div className="mt-1">
-              {tool.children.map((child) => (
-                <CollapsibleToolView
-                  key={child.key}
-                  tool={child}
-                  active={active && tool.status !== "completed"}
-                />
-              ))}
-            </div>
-          ) : null}
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
