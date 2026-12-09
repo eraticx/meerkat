@@ -1,7 +1,12 @@
-/** Sidebar pin controls and project editing messages shared by navigation, dialogs and directory pickers. */
+/** Messages for sidebar actions, project dialogs and directory pickers. */
 export const projectMessages = {
   编辑项目: { en: "Edit project", "zh-CN": "编辑项目" },
   项目操作: { en: "Project actions", "zh-CN": "项目操作" },
+  "删除项目「{name}」？": { en: "Delete project “{name}”?", "zh-CN": "删除项目「{name}」？" },
+  "该项目下的所有对话将被永久删除，本地项目文件会保留。": {
+    en: "All conversations in this project will be permanently deleted. Local project files will be kept.",
+    "zh-CN": "该项目下的所有对话将被永久删除，本地项目文件会保留。",
+  },
   置顶: { en: "Pin", "zh-CN": "置顶" },
   取消置顶: { en: "Unpin", "zh-CN": "取消置顶" },
   已置顶: { en: "Pinned", "zh-CN": "已置顶" },

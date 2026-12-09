@@ -1,8 +1,9 @@
-import { Download, LoaderCircle, RefreshCw } from "lucide-react";
+import { Download, LoaderCircle, RefreshCw, X } from "lucide-react";
 
 import { AppVersion } from "@/components/app-version";
 import { Button } from "@/components/ui/button";
 import {
+  cancelAppUpdateDownload,
   checkForAppUpdate,
   getUpdateDownloadFailureMessage,
   installAppUpdate,
@@ -12,41 +13,46 @@ import {
 } from "@/lib/app-update";
 import { t, useLocaleStore } from "@/lib/i18n";
 
-/** Displays update progress and offers installation only after the signed package is ready. */
+/** Shows update progress, offers cancellation during download, and installs verified packages. */
 export function AppUpdate() {
   useLocaleStore((state) => state.locale);
   const update = useAppUpdateStore((state) => state.update);
+  const downloadInProgress = update.phase === "downloading" || update.phase === "cancelling";
   const busy =
-    update.phase === "checking" || update.phase === "downloading" || update.phase === "installing";
+    update.phase === "checking" || update.phase === "cancelling" || update.phase === "installing";
   const tag = "tag" in update ? update.tag : null;
   const ready = update.phase === "ready";
   const failedDownload = update.phase === "available" && update.downloadFailed;
   const retryableDownloadFailure = failedDownload && isRetryableUpdateFailure(update.failureReason);
   const installFailed = update.phase === "ready" && update.installFailed;
-  const percent =
-    update.phase === "downloading" && update.total && update.total > 0
-      ? Math.min(100, Math.floor((update.downloaded / update.total) * 100))
-      : null;
-  const status =
-    update.phase === "checking"
-      ? t("检查中")
-      : update.phase === "current"
-        ? t("已是最新")
-        : update.phase === "check-failed"
-          ? t("检查更新失败，请稍后重试。")
-          : failedDownload
-            ? getUpdateDownloadFailureMessage(update.failureReason)
-            : update.phase === "downloading"
-              ? percent === null
-                ? t("下载中")
-                : t("下载进度 {percent}%", { percent })
-              : update.phase === "ready"
-                ? installFailed
-                  ? t("安装更新失败，请重试或手动下载。")
-                  : t("已下载新版 {version}，等待安装。", { version: update.tag })
-                : update.phase === "installing"
-                  ? t("正在安装更新")
-                  : null;
+
+  let status: string | null = null;
+  if (update.phase === "checking") {
+    status = t("检查中");
+  } else if (update.phase === "current") {
+    status = t("已是最新");
+  } else if (update.phase === "check-failed") {
+    status = t("检查更新失败，请稍后重试。");
+  } else if (failedDownload) {
+    status = getUpdateDownloadFailureMessage(update.failureReason);
+  } else if (update.phase === "downloading") {
+    status =
+      update.total !== null && update.total > 0
+        ? t("下载进度 {percent}%", {
+            percent: Math.min(100, Math.floor((update.downloaded / update.total) * 100)),
+          })
+        : t("下载中");
+  } else if (update.phase === "cancelling") {
+    status = t("正在取消下载");
+  } else if (update.phase === "cancelled") {
+    status = t("已取消下载");
+  } else if (update.phase === "ready") {
+    status = installFailed
+      ? t("安装更新失败，请重试或手动下载。")
+      : t("已下载新版 {version}，等待安装。", { version: update.tag });
+  } else if (update.phase === "installing") {
+    status = t("正在安装更新");
+  }
 
   return (
     <div className="flex min-h-16 items-center justify-between gap-6 border-y py-4">
@@ -73,15 +79,25 @@ export function AppUpdate() {
           size="sm"
           variant="outline"
           className="min-w-24"
-          disabled={busy}
-          onClick={() => void checkForAppUpdate()}
+          disabled={busy || (downloadInProgress && update.downloadId === null)}
+          onClick={() =>
+            void (downloadInProgress ? cancelAppUpdateDownload() : checkForAppUpdate())
+          }
         >
-          {busy ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-          {update.phase === "checking"
-            ? t("检查中")
-            : retryableDownloadFailure
-              ? t("重试")
-              : t("检查更新")}
+          {busy ? (
+            <LoaderCircle className="animate-spin" />
+          ) : downloadInProgress ? (
+            <X />
+          ) : (
+            <RefreshCw />
+          )}
+          {downloadInProgress
+            ? t("取消下载")
+            : update.phase === "checking"
+              ? t("检查中")
+              : retryableDownloadFailure
+                ? t("重试")
+                : t("检查更新")}
         </Button>
         {ready && tag ? (
           <Button
