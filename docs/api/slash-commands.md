@@ -16,7 +16,7 @@ GET /api/slash-commands?projectId=<projectId>&worktreePath=<encoded-absolute-pat
 
 `/new` 对应创建 Pi Session；`/compact` 对应 Session compact API。Pi 原生 Skill 命令由其 ResourceLoader 展开。MCP 工具通过下面的渐进发现流程启用。
 
-`/plan` 对应计划模式，不更改工具权限；`/plan <需求>` 进入该模式并开始调查。计划内容通过普通聊天回复输出，讨论结束后可切回普通模式实施，详见[计划模式](planning.md)。
+`/plan` 进入计划模式，沿用当前工具权限。`/plan <需求>` 进入该模式并处理请求。用户可以在聊天中讨论和保存计划，也可以明确要求执行操作或按方案实施。详见[计划模式](planning.md)。
 
 ## 消息框中的指令
 
