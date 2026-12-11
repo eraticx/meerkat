@@ -11,6 +11,7 @@ import { questionnaireMessages } from "./i18n-questionnaire";
 import { modelThinkingMessages } from "./i18n-model-thinking";
 import { modelEndpointMessages } from "./i18n-model-endpoints";
 import { sessionCompactionMessages } from "./i18n-session-compaction";
+import { sessionQueueMessages } from "./i18n-session-queue";
 import { traceMessages } from "./i18n-traces";
 
 export type Locale = "en" | "zh-CN";
@@ -423,6 +424,7 @@ const allMessages = {
   ...questionnaireMessages,
   ...defaultModelMessages,
   ...sessionCompactionMessages,
+  ...sessionQueueMessages,
   ...traceMessages,
 } as const;
 
