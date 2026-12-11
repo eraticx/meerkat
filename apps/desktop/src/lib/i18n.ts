@@ -11,6 +11,7 @@ import { questionnaireMessages } from "./i18n-questionnaire";
 import { modelThinkingMessages } from "./i18n-model-thinking";
 import { modelEndpointMessages } from "./i18n-model-endpoints";
 import { sessionCompactionMessages } from "./i18n-session-compaction";
+import { sessionQueueMessages } from "./i18n-session-queue";
 import { traceMessages } from "./i18n-traces";
 
 export type Locale = "en" | "zh-CN";
@@ -33,9 +34,6 @@ const messages = {
   },
   重新尝试: { en: "Try again", "zh-CN": "重新尝试" },
   返回应用: { en: "Back to app", "zh-CN": "返回应用" },
-  页面导航: { en: "Page navigation", "zh-CN": "页面导航" },
-  返回: { en: "Back", "zh-CN": "返回" },
-  前进: { en: "Forward", "zh-CN": "前进" },
   "姓名尚未填写，离开会放弃未保存的档案输入。确定离开吗？": {
     en: "The name is empty. Leaving will discard the unsaved profile changes. Continue?",
     "zh-CN": "姓名尚未填写，离开会放弃未保存的档案输入。确定离开吗？",
@@ -164,7 +162,6 @@ const messages = {
   斜杠指令: { en: "Slash commands", "zh-CN": "斜杠指令" },
   正在加载指令: { en: "Loading commands", "zh-CN": "正在加载指令" },
   无法读取指令: { en: "Unable to load commands", "zh-CN": "无法读取指令" },
-  未找到匹配指令: { en: "No matching commands", "zh-CN": "未找到匹配指令" },
   内部指令: { en: "Internal command", "zh-CN": "内部指令" },
   技能: { en: "Skill", "zh-CN": "技能" },
   权限模式: { en: "Permission mode", "zh-CN": "权限模式" },
@@ -426,6 +423,7 @@ const allMessages = {
   ...questionnaireMessages,
   ...defaultModelMessages,
   ...sessionCompactionMessages,
+  ...sessionQueueMessages,
   ...traceMessages,
 } as const;
 

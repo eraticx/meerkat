@@ -3,7 +3,7 @@ import {
   StoredImage,
   collectImageIds,
 } from "@/features/image-generation/components/message-images";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import {
   BookOpen,
   FilePenLine,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { t } from "@/lib/i18n";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Trace,
   TraceCollapsible,
@@ -81,6 +82,33 @@ function getResultContent(value: unknown): string {
     .join("\n");
 }
 
+/** 在同一个折叠按钮上提供命令原文预览，让长命令可滚动查看。 */
+function ToolRowTrigger({
+  command,
+  children,
+  ...props
+}: ComponentProps<typeof TraceCollapsibleTrigger> & { readonly command: string | null }) {
+  if (!command) return <TraceCollapsibleTrigger {...props}>{children}</TraceCollapsibleTrigger>;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={300} render={<TraceCollapsibleTrigger {...props} />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent
+        align="start"
+        className="max-w-[min(36rem,var(--available-width))]"
+        data-locale-skip
+        data-response-quote-excluded
+      >
+        <pre className="max-h-[min(16rem,calc(var(--available-height)-0.75rem))] min-w-0 overflow-auto overscroll-contain whitespace-pre-wrap wrap-anywhere select-text">
+          {command}
+        </pre>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /**
  * 展示连续工具与思考的可展开摘要，脚本子调用与直接调用同级。
  * @param props 原始分组及运行状态。摘要和调用明细的展开选择由调用方分别保存。
@@ -127,7 +155,7 @@ export function ToolExecutionGroup({
     }
   }
   const visibleTools = rows.flatMap((row) => (row.kind === "tool" ? [row.tool] : []));
-  const summary = presentToolGroup(tools, visibleTools, active);
+  const summary = presentToolGroup(tools, visibleTools, active, isOpen);
   const waitingTool = active ? tools.findLast((tool) => tool.status === "running") : undefined;
   const isRunning =
     active &&
@@ -143,15 +171,24 @@ export function ToolExecutionGroup({
         open={isOpen}
         onOpenChange={(next) => (onExpandedChange ? onExpandedChange(next) : setLocalOpen(next))}
       >
-        <TraceCollapsibleTrigger
+        <ToolRowTrigger
           className="w-full px-1.5 py-1 hover:bg-muted/45"
-          title={summary.label + " · " + summary.count}
+          command={summary.commandStatus ? summary.label : null}
+          title={summary.commandStatus ? undefined : `${summary.label} · ${summary.count}`}
         >
           <TraceLine status={status} className="w-full text-xs">
             <TraceIcon>
               <BookOpen className="size-3.5" />
             </TraceIcon>
-            <TraceTitle className="flex-1 font-medium">{summary.label}</TraceTitle>
+            {summary.commandStatus ? (
+              <span className="sr-only">{summary.commandStatus}</span>
+            ) : null}
+            <TraceTitle
+              className={summary.commandStatus ? "flex-1 font-mono" : "flex-1 font-medium"}
+              data-locale-skip={summary.commandStatus ? true : undefined}
+            >
+              {summary.label}
+            </TraceTitle>
             <TraceDescription>{summary.count}</TraceDescription>
             {!isOpen && waitingTool ? (
               <ToolDuration key={waitingTool.key} tool={waitingTool} active={active} />
@@ -162,7 +199,7 @@ export function ToolExecutionGroup({
               </TraceIcon>
             ) : null}
           </TraceLine>
-        </TraceCollapsibleTrigger>
+        </ToolRowTrigger>
         <TraceCollapsibleContent className="mt-1 max-h-80 space-y-0.5 overflow-y-auto overscroll-contain pl-3">
           {rows.map((row, index) =>
             row.kind === "tool" ? (
@@ -223,9 +260,9 @@ export function ThinkingSummary({
 }
 
 /**
- * 展示一条工具调用的状态、耗时和可展开结果。
+ * 展示一条工具调用，命令标题单行省略，悬停查看原文。
  * @param props 工具视图、活动状态与按调用身份保存的明细展开选择。
- * @returns 包含文本和未在图片卡片中展示的图片的 Trace 工具行。
+ * @returns 展示工具标题、状态及可展开结果的 Trace 工具行。
  */
 export function CollapsibleToolView({
   tool,
@@ -241,6 +278,7 @@ export function CollapsibleToolView({
     (tool.status === "running" || tool.status === "pending" || tool.status === "preparing");
   const status = tool.isError ? "error" : isRunning ? "running" : undefined;
   const presentation = presentTool(tool, active);
+  const command = presentation.command;
   const Icon = ICONS[presentation.icon];
   const result = tool.status === "completed" ? tool.result : (tool.partialResult ?? tool.result);
   const output = getResultContent(result);
@@ -252,13 +290,19 @@ export function CollapsibleToolView({
         open={isOpen}
         onOpenChange={(next) => (onExpandedChange ? onExpandedChange(next) : setLocalOpen(next))}
       >
-        <TraceCollapsibleTrigger className="w-full px-1.5 py-1.5 hover:bg-muted/45">
+        <ToolRowTrigger className="w-full px-1.5 py-1.5 hover:bg-muted/45" command={command}>
           <TraceLine status={status} className="w-full text-xs">
             <TraceIcon>
               <Icon className="size-3.5" />
             </TraceIcon>
-            <span className="shrink-0 font-medium">{presentation.label}</span>
-            {presentation.target ? (
+            <span className={command ? "sr-only" : "shrink-0 font-medium"}>
+              {presentation.label}
+            </span>
+            {command ? (
+              <TraceTitle className="flex-1 font-mono" data-locale-skip>
+                {command}
+              </TraceTitle>
+            ) : presentation.target ? (
               <TraceTitle
                 className="flex-1 font-mono"
                 title={
@@ -289,11 +333,11 @@ export function CollapsibleToolView({
               </TraceIcon>
             ) : null}
           </TraceLine>
-        </TraceCollapsibleTrigger>
+        </ToolRowTrigger>
         <TraceCollapsibleContent className="mt-1 pl-3 text-xs">
           {output || imageIds.length ? (
             <div
-              className="overflow-hidden rounded-lg border border-border/70 bg-muted/15"
+              className="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/70 bg-muted/15"
               data-locale-skip
             >
               {imageIds.length ? (
@@ -304,17 +348,12 @@ export function CollapsibleToolView({
                 </div>
               ) : null}
               {output ? (
-                <pre
-                  className={
-                    "max-h-72 overflow-auto px-3 py-2 font-mono text-[11px] leading-5 whitespace-pre-wrap break-words text-foreground overscroll-contain " +
-                    (imageIds.length ? "border-t border-border/50" : "")
-                  }
-                >
+                <pre className="max-h-72 overflow-auto px-3 py-2 font-mono text-[11px] leading-5 whitespace-pre-wrap break-words text-foreground overscroll-contain">
                   {output}
                 </pre>
               ) : null}
             </div>
-          ) : isRunning ? null : (
+          ) : isRunning || command ? null : (
             <div className="px-1.5 text-[11px] text-muted-foreground">{t("（无输出）")}</div>
           )}
         </TraceCollapsibleContent>
