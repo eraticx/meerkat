@@ -416,7 +416,6 @@ function SessionMessageList({
       <MessageScrollerViewport
         ref={viewport}
         aria-label={t("对话消息")}
-        className="message-list-viewport"
         onScroll={handleScroll}
         onPointerDownCapture={pauseForReading}
         onKeyDownCapture={(event) => {
