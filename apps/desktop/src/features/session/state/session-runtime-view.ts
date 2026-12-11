@@ -1,15 +1,21 @@
 import type { SessionView } from "./session-store";
 import type { RuntimeDisplayFrame } from "./session-display-frame";
-import { appendSessionEntry, collectEntryTools, mergeSnapshotHistory } from "./session-entry-state";
+import {
+  appendSessionEntry,
+  buildSessionBranch,
+  collectEntryTools,
+  mergeSnapshotHistory,
+} from "./session-entry-state";
 import { reduceToolExecution } from "./session-tool-state";
 import { updateNativeToolControls } from "./session-native-tools";
 import { questionnaireDraftFor } from "./session-ui-state";
 import { sessionPlanState } from "@/features/session/lib/session-plan-execution";
-import type {
-  RunHandle,
-  SessionSnapshot,
-  SessionState,
-  ToolInvocationSummary,
+import {
+  TOOL_INPUT_ENTRY_TYPE,
+  type RunHandle,
+  type SessionSnapshot,
+  type SessionState,
+  type ToolInvocationSummary,
 } from "@meerkat/protocol";
 
 /** Persistent identity and body-read state owned by the runtime display reducer. */
@@ -271,22 +277,35 @@ export function reduceRuntimeView(
       ? entry.id
       : view.leafId;
   const nextPendingLeafId = resolvesPendingLeaf ? null : view.pendingLeafId;
+  const suppliesToolInput =
+    (entry.type === "custom" && entry.customType === TOOL_INPUT_ENTRY_TYPE) ||
+    (entry.type === "message" &&
+      entry.message.role === "assistant" &&
+      entry.message.content.some((block) => block.type === "toolCall"));
+  // 先回填当前分支已到达的输入，其他尚未有正文的调用继续保留其实时进度。
+  const refreshToolInputs =
+    pendingSnapshotBodyIds.length === 0 &&
+    suppliesToolInput &&
+    buildSessionBranch(next.entries, nextLeafId).some(({ id }) => id === entry.id);
   return {
     ...next,
     leafId: nextLeafId,
     pendingLeafId: nextPendingLeafId,
     pendingSnapshotBodyIds,
     hasHydratedSnapshot,
-    ...(resolvesPendingLeaf
+    ...(resolvesPendingLeaf || refreshToolInputs
       ? {
-          tools: collectEntryTools(
-            sessionId,
-            next.entries,
-            nextLeafId,
-            pendingCallIds(next),
-            next.tools,
-            next.toolInvocations,
-          ),
+          tools: {
+            ...(resolvesPendingLeaf ? {} : next.tools),
+            ...collectEntryTools(
+              sessionId,
+              next.entries,
+              nextLeafId,
+              pendingCallIds(next),
+              next.tools,
+              next.toolInvocations,
+            ),
+          },
         }
       : {}),
   };
