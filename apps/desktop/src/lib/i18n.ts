@@ -162,7 +162,6 @@ const messages = {
   斜杠指令: { en: "Slash commands", "zh-CN": "斜杠指令" },
   正在加载指令: { en: "Loading commands", "zh-CN": "正在加载指令" },
   无法读取指令: { en: "Unable to load commands", "zh-CN": "无法读取指令" },
-  未找到匹配指令: { en: "No matching commands", "zh-CN": "未找到匹配指令" },
   内部指令: { en: "Internal command", "zh-CN": "内部指令" },
   技能: { en: "Skill", "zh-CN": "技能" },
   权限模式: { en: "Permission mode", "zh-CN": "权限模式" },

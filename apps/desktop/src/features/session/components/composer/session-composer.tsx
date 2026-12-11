@@ -157,7 +157,6 @@ export function SessionComposer({
               {!imageMode && slashCommand.isOpen ? (
                 <SlashCommandMenu
                   commands={slashCommand.commands}
-                  status={slashCommand.status}
                   activeIndex={slashCommand.activeIndex}
                   onActiveIndexChange={slashCommand.highlight}
                   onSelect={slashCommand.select}
@@ -218,16 +217,15 @@ export function SessionComposer({
                   slashCommand.isOpen ? slashCommand.activeOptionId : fileMention.activeOptionId
                 }
                 onChange={(event) => {
-                  workspace.setDraft(event.target.value);
-                  slashCommand.update(event.target.value, event.target.selectionStart);
-                  fileMention.update(event.target.value, event.target.selectionStart);
+                  const textarea = event.currentTarget;
+                  workspace.setDraft(textarea.value);
+                  slashCommand.update(textarea);
+                  fileMention.update(textarea.value, textarea.selectionStart);
                 }}
                 onSelect={(event) => {
-                  slashCommand.update(
-                    event.currentTarget.value,
-                    event.currentTarget.selectionStart,
-                  );
-                  fileMention.update(event.currentTarget.value, event.currentTarget.selectionStart);
+                  const textarea = event.currentTarget;
+                  slashCommand.update(textarea);
+                  fileMention.update(textarea.value, textarea.selectionStart);
                 }}
                 onBlur={() => {
                   slashCommand.close();
