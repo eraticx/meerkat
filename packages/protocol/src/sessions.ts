@@ -83,12 +83,12 @@ export const sessionRuntimeStatusResponseSchema = z
   .object({ activeSessionIds: z.array(z.string().min(1)) })
   .strict();
 
-/** 当前会话保留期内有效 Trace 样本的平均首 token 耗时与累计生成速度；两个指标独立筛选，无样本时为 null。 */
+/** 当前会话最近 20 次有效模型调用的平均首 token 耗时与平均速度；两个指标独立筛选，无样本时为 null。 */
 export const sessionPerformanceSchema = z
   .object({
-    /** 首 token 耗时按有效调用取平均，包含工具名称输出，不要求提供输出 token 用量。 */
+    /** 首 token 耗时按窗口内有效调用取平均，包含工具名称输出，不要求提供输出 token 用量。 */
     averageFirstTokenMs: z.number().nonnegative().nullable(),
-    /** 有效样本的累计总输出 token（含推理）/ 累计首段输出到消息结束秒数；每次调用提交后更新，排除首段等待与工具执行，缺少匹配计量的调用跳过。 */
+    /** 窗口内有效样本的累计总输出 token（含推理）/ 累计整次调用耗时（调用开始到消息结束，含首 token 等待）；缺少输出用量的调用跳过。 */
     tokensPerSecond: z.number().nonnegative().nullable(),
   })
   .strict();
