@@ -3,6 +3,7 @@ import { ArrowUp, ClipboardList, Image, ListPlus, LoaderCircle, Square, X } from
 
 import type { ImageCreation } from "@/features/image-generation/hooks/use-image-creation";
 import { ComposerImageNotice, ComposerImageSettings } from "./composer-image-controls";
+import { ComposerQueuedMessages } from "./composer-queued-messages";
 import { ComposerWorkspaceInfo } from "./composer-workspace-info";
 import { ComposerAddMenu } from "@/features/session/components/composer/composer-add-menu";
 import {
@@ -138,6 +139,10 @@ export function SessionComposer({
             key={workspace.selectedSessionId ?? "new-session"}
             view={workspace.view}
             isStopping={workspace.isStopping}
+          />
+          <ComposerQueuedMessages
+            key={`queue:${workspace.selectedSessionId ?? "new-session"}`}
+            view={workspace.view}
           />
           {questionnaire ? (
             <SessionQuestionnaire
@@ -405,15 +410,6 @@ export function SessionComposer({
             {statuses.map(([key, text]) => (
               <span key={key}>{text}</span>
             ))}
-          </div>
-        ) : null}
-
-        {isActive &&
-        ((workspace.view?.steering.length ?? 0) > 0 ||
-          (workspace.view?.followUp.length ?? 0) > 0) ? (
-          <div className="mt-1.5 text-[11px] text-muted-foreground">
-            引导队列 {workspace.view?.steering.length ?? 0} · 后续队列{" "}
-            {workspace.view?.followUp.length ?? 0}
           </div>
         ) : null}
       </div>
