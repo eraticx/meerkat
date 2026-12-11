@@ -199,39 +199,9 @@ html.resizing-chat-columns * {
   padding-top: 1.75rem;
 }
 
-.desktop-shell {
-  --titlebar-navigation-left: 0.5rem;
-  --titlebar-navigation-top: 0.5rem;
-  --titlebar-content-inset: 5rem;
-}
-
-.desktop-shell[data-macos-overlay] {
-  /* 配合原生 trafficLightPosition，将窗口按钮与导航统一到约 24px 中线。 */
-  --titlebar-navigation-left: 6rem;
-  --titlebar-content-inset: 10.5rem;
-}
-
-.titlebar-navigation {
-  position: absolute;
-  z-index: 20;
-  top: var(--titlebar-navigation-top);
-  left: var(--titlebar-navigation-left);
-  display: flex;
-  height: 2rem;
-  align-items: center;
-  gap: 0.25rem;
-  pointer-events: none;
-}
-
-.desktop-shell .settings-sidebar-titlebar {
-  /* 固定返回入口放在全局箭头下方，保留 macOS 原有的侧栏头部总高度。 */
-  height: 5.25rem;
-  padding-top: 2.5rem;
-  padding-bottom: 0.5rem;
-}
-
-.titlebar-with-navigation {
-  padding-left: var(--titlebar-content-inset);
+/* 视频画布的标题栏横跨窗口，左侧为 macOS 原生窗口按钮留出空间。 */
+.desktop-shell[data-macos-overlay] .video-canvas-titlebar {
+  padding-left: 6rem;
 }
 
 .meerkat-brand-icon {

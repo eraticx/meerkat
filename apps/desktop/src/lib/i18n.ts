@@ -33,9 +33,6 @@ const messages = {
   },
   重新尝试: { en: "Try again", "zh-CN": "重新尝试" },
   返回应用: { en: "Back to app", "zh-CN": "返回应用" },
-  页面导航: { en: "Page navigation", "zh-CN": "页面导航" },
-  返回: { en: "Back", "zh-CN": "返回" },
-  前进: { en: "Forward", "zh-CN": "前进" },
   "姓名尚未填写，离开会放弃未保存的档案输入。确定离开吗？": {
     en: "The name is empty. Leaving will discard the unsaved profile changes. Continue?",
     "zh-CN": "姓名尚未填写，离开会放弃未保存的档案输入。确定离开吗？",
