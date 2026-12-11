@@ -267,7 +267,7 @@ export function buildSessionBranch(
 
 /**
  * Rebuilds tool views and recorded durations from the loaded branch; missing durations stay absent.
- * @param observedTools - Optional live views retained only for calls still pending on reconnect.
+ * @param observedTools - Optional live views for pending calls; loaded Entry inputs remain authoritative.
  * @returns Branch tool views, including known live clocks without inventing missing start times.
  */
 export function collectEntryTools(
@@ -292,7 +292,7 @@ export function collectEntryTools(
     const observed = observedTools?.[key];
     tools[key] =
       !result && pending.has(key) && observed?.status === "running"
-        ? observed
+        ? { ...observed, args: call.arguments }
         : {
             key,
             messageId,

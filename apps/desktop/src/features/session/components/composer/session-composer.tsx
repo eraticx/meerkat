@@ -3,6 +3,7 @@ import { ArrowUp, ClipboardList, Image, ListPlus, LoaderCircle, Square, X } from
 
 import type { ImageCreation } from "@/features/image-generation/hooks/use-image-creation";
 import { ComposerImageNotice, ComposerImageSettings } from "./composer-image-controls";
+import { ComposerQueuedMessages } from "./composer-queued-messages";
 import { ComposerWorkspaceInfo } from "./composer-workspace-info";
 import { ComposerAddMenu } from "@/features/session/components/composer/composer-add-menu";
 import {
@@ -139,6 +140,10 @@ export function SessionComposer({
             view={workspace.view}
             isStopping={workspace.isStopping}
           />
+          <ComposerQueuedMessages
+            key={`queue:${workspace.selectedSessionId ?? "new-session"}`}
+            view={workspace.view}
+          />
           {questionnaire ? (
             <SessionQuestionnaire
               key={`${questionnaire.sessionId}:${questionnaire.request.id}`}
@@ -152,7 +157,6 @@ export function SessionComposer({
               {!imageMode && slashCommand.isOpen ? (
                 <SlashCommandMenu
                   commands={slashCommand.commands}
-                  status={slashCommand.status}
                   activeIndex={slashCommand.activeIndex}
                   onActiveIndexChange={slashCommand.highlight}
                   onSelect={slashCommand.select}
@@ -213,16 +217,15 @@ export function SessionComposer({
                   slashCommand.isOpen ? slashCommand.activeOptionId : fileMention.activeOptionId
                 }
                 onChange={(event) => {
-                  workspace.setDraft(event.target.value);
-                  slashCommand.update(event.target.value, event.target.selectionStart);
-                  fileMention.update(event.target.value, event.target.selectionStart);
+                  const textarea = event.currentTarget;
+                  workspace.setDraft(textarea.value);
+                  slashCommand.update(textarea);
+                  fileMention.update(textarea.value, textarea.selectionStart);
                 }}
                 onSelect={(event) => {
-                  slashCommand.update(
-                    event.currentTarget.value,
-                    event.currentTarget.selectionStart,
-                  );
-                  fileMention.update(event.currentTarget.value, event.currentTarget.selectionStart);
+                  const textarea = event.currentTarget;
+                  slashCommand.update(textarea);
+                  fileMention.update(textarea.value, textarea.selectionStart);
                 }}
                 onBlur={() => {
                   slashCommand.close();
@@ -405,15 +408,6 @@ export function SessionComposer({
             {statuses.map(([key, text]) => (
               <span key={key}>{text}</span>
             ))}
-          </div>
-        ) : null}
-
-        {isActive &&
-        ((workspace.view?.steering.length ?? 0) > 0 ||
-          (workspace.view?.followUp.length ?? 0) > 0) ? (
-          <div className="mt-1.5 text-[11px] text-muted-foreground">
-            引导队列 {workspace.view?.steering.length ?? 0} · 后续队列{" "}
-            {workspace.view?.followUp.length ?? 0}
           </div>
         ) : null}
       </div>

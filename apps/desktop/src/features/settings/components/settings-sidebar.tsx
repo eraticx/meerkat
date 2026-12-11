@@ -63,10 +63,7 @@ export function SettingsSidebar() {
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
-      <div
-        className="titlebar-header settings-sidebar-titlebar flex h-14 shrink-0 items-center px-2"
-        data-tauri-drag-region
-      >
+      <div className="titlebar-header flex h-14 shrink-0 items-center px-2" data-tauri-drag-region>
         <Link
           to="/"
           className="flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"

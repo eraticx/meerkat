@@ -183,7 +183,7 @@ export function SessionSidebar({
 
   return (
     <aside className="flex w-full min-w-0 flex-col border-r border-sidebar-border bg-sidebar select-none">
-      {/* 为原生窗口按钮和全局返回／前进导航保留顶部拖拽区。 */}
+      {/* 为原生窗口按钮留出顶部拖拽区。 */}
       <div
         className="titlebar-header flex h-12 shrink-0 items-center px-4"
         data-tauri-drag-region
