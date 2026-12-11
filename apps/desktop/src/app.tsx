@@ -3,9 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 
-import { AppNavigationProvider } from "@/components/app-navigation-provider";
 import { BackendLogNotice } from "@/components/backend-log-notice";
-import { TitlebarNavigation } from "@/components/titlebar-navigation";
 import { useSessionWorkspace } from "@/features/session/hooks/use-session-workspace";
 import { checkForAppUpdate } from "@/lib/app-update";
 import { t, useLocaleStore } from "@/lib/i18n";
@@ -100,39 +98,36 @@ export function App() {
   }, [location.pathname, navigate]);
 
   return (
-    <AppNavigationProvider>
-      <div
-        className="desktop-shell relative h-full min-h-[600px] min-w-[800px]"
-        data-macos-overlay={usesMacOsTitleBarOverlay ? "" : undefined}
-      >
-        <TitlebarNavigation />
-        <BackendLogNotice />
-        <Suspense fallback={<PageFallback />}>
-          <Routes>
-            <Route path="/" element={<ChatPage workspace={workspace} />} />
-            <Route path="/video-projects/:projectId/*" element={<VideoProjectPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/settings/models" element={<ModelSettingsPage />} />
-            <Route
-              path="/settings/default-models"
-              element={<Navigate to="/settings/models" replace />}
-            />
-            <Route
-              path="/settings/long-sessions"
-              element={<Navigate to="/settings/models" replace />}
-            />
-            <Route path="/settings/agents" element={<AgentSettingsPage />} />
-            <Route path="/settings/language" element={<LanguageSettingsPage />} />
-            <Route path="/settings/personalization" element={<PersonalizationSettingsPage />} />
-            <Route path="/settings/mcp" element={<McpSettingsPage />} />
-            <Route path="/settings/permissions" element={<PermissionSettingsPage />} />
-            <Route path="/settings/archived" element={<ArchivedSettingsPage />} />
-            <Route path="/settings/about" element={<AboutSettingsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
-      </div>
-    </AppNavigationProvider>
+    <div
+      className="desktop-shell relative h-full min-h-[600px] min-w-[800px]"
+      data-macos-overlay={usesMacOsTitleBarOverlay ? "" : undefined}
+    >
+      <BackendLogNotice />
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/" element={<ChatPage workspace={workspace} />} />
+          <Route path="/video-projects/:projectId/*" element={<VideoProjectPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/models" element={<ModelSettingsPage />} />
+          <Route
+            path="/settings/default-models"
+            element={<Navigate to="/settings/models" replace />}
+          />
+          <Route
+            path="/settings/long-sessions"
+            element={<Navigate to="/settings/models" replace />}
+          />
+          <Route path="/settings/agents" element={<AgentSettingsPage />} />
+          <Route path="/settings/language" element={<LanguageSettingsPage />} />
+          <Route path="/settings/personalization" element={<PersonalizationSettingsPage />} />
+          <Route path="/settings/mcp" element={<McpSettingsPage />} />
+          <Route path="/settings/permissions" element={<PermissionSettingsPage />} />
+          <Route path="/settings/archived" element={<ArchivedSettingsPage />} />
+          <Route path="/settings/about" element={<AboutSettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </div>
   );
 }
 

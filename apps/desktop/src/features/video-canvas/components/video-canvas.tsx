@@ -241,9 +241,8 @@ export function VideoCanvas({
   const mediaNode = node?.nodeType === "image" || node?.nodeType === "video" ? node : null;
   return (
     <div className="flex h-full min-h-0 min-w-[800px] flex-col overflow-hidden bg-background text-foreground">
-      {/* 复用全局导航的安全缩进，项目名与操作按钮避开原生交通灯。 */}
       <header
-        className="titlebar-with-navigation flex h-12 shrink-0 items-center gap-3 border-b bg-sidebar pr-4"
+        className="video-canvas-titlebar flex h-12 shrink-0 items-center gap-3 border-b bg-sidebar px-4"
         data-tauri-drag-region
       >
         <Clapperboard className="size-4 shrink-0 text-muted-foreground" />
