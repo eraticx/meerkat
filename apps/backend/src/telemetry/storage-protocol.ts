@@ -35,6 +35,6 @@ export type StorageRequest =
       limit: number;
       memoryKeys: string[];
     }
-  | { method: "performance"; sessionId: string; memoryKeys: string[] }
+  | { method: "performance"; sessionId: string; limit: number; memoryKeys: string[] }
   | { method: "reference"; sessionId: string; traceId: string; spanId: string }
   | { method: "close" };

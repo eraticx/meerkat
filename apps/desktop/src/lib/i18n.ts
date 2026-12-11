@@ -356,17 +356,17 @@ const messages = {
   正在生成: { en: "Generating", "zh-CN": "正在生成" },
   "首 token 平均": { en: "Avg. first token", "zh-CN": "首 token 平均" },
   平均速度: { en: "Avg. speed", "zh-CN": "平均速度" },
-  "当前会话保留期内成功 Trace 样本的平均首 token 耗时，包含思考、工具名称与参数输出；采集关闭、丢弃和过期会影响样本":
+  "当前会话最近 20 次成功模型调用的平均首 token 耗时，包含思考、工具名称与参数输出；采集关闭、丢弃和过期会影响样本":
     {
-      en: "Average time to first token across successful Trace samples within this session's retention window, including thinking, tool names and arguments; collection settings, drops and expiration affect the samples",
+      en: "Average time to first token across the latest 20 successful model calls in this session, including thinking, tool names and arguments; collection settings, drops and expiration affect the samples",
       "zh-CN":
-        "当前会话保留期内成功 Trace 样本的平均首 token 耗时，包含思考、工具名称与参数输出；采集关闭、丢弃和过期会影响样本",
+        "当前会话最近 20 次成功模型调用的平均首 token 耗时，包含思考、工具名称与参数输出；采集关闭、丢弃和过期会影响样本",
     },
-  "当前会话保留期内有效成功样本的累计输出 token 数（含思考）/ 累计首 token 到响应结束的耗时，每次有效模型调用提交后更新，排除首 token 前的等待和工具执行；缺少输出用量或输出区间短于 100ms 的样本跳过，无有效样本时显示 --":
+  "当前会话最近 20 次有效模型调用的累计输出 token 数（含思考）/ 累计整次调用耗时（调用开始到消息结束，含首 token 等待），每次有效模型调用提交后更新；缺少输出用量的样本跳过，无有效样本时显示 --":
     {
-      en: "Total output tokens (including thinking) / total time from first token to response end across valid successful samples within this session's retention window, updated after each valid model call is committed, excluding the wait before the first token and tool execution; samples without output usage or with output intervals shorter than 100ms are skipped; -- means no valid samples",
+      en: "Total output tokens (including thinking) / total full call duration (from call start to response end, including the wait before the first token) across the latest 20 valid model calls in this session, updated after each valid model call is committed; samples without output usage are skipped; -- means no valid samples",
       "zh-CN":
-        "当前会话保留期内有效成功样本的累计输出 token 数（含思考）/ 累计首 token 到响应结束的耗时，每次有效模型调用提交后更新，排除首 token 前的等待和工具执行；缺少输出用量或输出区间短于 100ms 的样本跳过，无有效样本时显示 --",
+        "当前会话最近 20 次有效模型调用的累计输出 token 数（含思考）/ 累计整次调用耗时（调用开始到消息结束，含首 token 等待），每次有效模型调用提交后更新；缺少输出用量的样本跳过，无有效样本时显示 --",
     },
   已停止: { en: "Stopped", "zh-CN": "已停止" },
   继续: { en: "Continue", "zh-CN": "继续" },

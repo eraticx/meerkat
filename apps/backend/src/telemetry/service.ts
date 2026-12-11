@@ -26,10 +26,11 @@ import { TelemetryStorageClient } from "./storage-client.js";
 import { milliseconds, prepareAttributes, spanKey } from "./snapshot.js";
 import type { Boundary, StoredPage, StoredTrace } from "./storage-protocol.js";
 import {
-  addModelPerformance,
-  emptyModelPerformance,
+  MODEL_PERFORMANCE_WINDOW,
+  modelPerformanceSample,
   projectModelPerformance,
-  type ModelPerformanceTotals,
+  recentModelPerformance,
+  type ModelPerformanceSample,
 } from "./model-performance.js";
 
 /** Backend 内部轻量句柄；公开协议不暴露 SDK 类型，调用失败不改变业务结果。 */
@@ -246,7 +247,7 @@ export class TelemetryService {
   }
 
   /**
-   * 按会话合并保留期内已结束的模型 Span，按 Span 身份去重且不受步骤分页影响。
+   * 按会话取最近窗口内的有效模型调用，合并内存与落盘样本并按 Span 身份去重，不受步骤分页影响。
    * 存储不可用时仅使用内存样本；关闭采集仍可统计尚未过期的历史，无样本返回 null。
    */
   public async getSessionPerformance(sessionId: string): Promise<SessionPerformance> {
@@ -255,15 +256,20 @@ export class TelemetryService {
       .filter(
         (span) => span.attributes["meerkat.session.id"] === sessionId && span.name === "pi.model",
       );
-    const totals = await this.storage
-      .request<ModelPerformanceTotals>({
+    const samples = memory
+      .map(modelPerformanceSample)
+      .filter((sample): sample is ModelPerformanceSample => sample !== null);
+    const stored = await this.storage
+      .request<ModelPerformanceSample[]>({
         method: "performance",
         sessionId,
+        limit: MODEL_PERFORMANCE_WINDOW,
         memoryKeys: memory.map(spanKey),
       })
-      .catch(() => emptyModelPerformance());
-    for (const span of memory) addModelPerformance(totals, span);
-    return projectModelPerformance(totals);
+      .catch((): ModelPerformanceSample[] => []);
+    return projectModelPerformance(
+      recentModelPerformance([...samples, ...stored], MODEL_PERFORMANCE_WINDOW),
+    );
   }
 
   /** 内容接口只获取属于当前会话的引用；消息正文仍由 Pi 权威记录提供。 */
