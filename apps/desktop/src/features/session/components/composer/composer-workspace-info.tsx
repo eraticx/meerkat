@@ -88,7 +88,7 @@ export function ComposerWorkspaceInfo({
         <div
           className="flex items-center gap-1"
           title={t(
-            "当前会话保留期内成功 Trace 样本的平均首 token 耗时，包含思考、工具名称与参数输出；采集关闭、丢弃和过期会影响样本",
+            "当前会话最近 20 次成功模型调用的平均首 token 耗时，包含思考、工具名称与参数输出；采集关闭、丢弃和过期会影响样本",
           )}
         >
           <dt>{t("首 token 平均")}</dt>
@@ -99,7 +99,7 @@ export function ComposerWorkspaceInfo({
         <div
           className="flex items-center gap-1"
           title={t(
-            "当前会话保留期内有效成功样本的累计输出 token 数（含思考）/ 累计首 token 到响应结束的耗时，每次有效模型调用提交后更新，排除首 token 前的等待和工具执行；缺少输出用量或输出区间短于 100ms 的样本跳过，无有效样本时显示 --",
+            "当前会话最近 20 次有效模型调用的累计输出 token 数（含思考）/ 累计整次调用耗时（调用开始到消息结束，含首 token 等待），每次有效模型调用提交后更新；缺少输出用量的样本跳过，无有效样本时显示 --",
           )}
         >
           <dt>{t("平均速度")}</dt>

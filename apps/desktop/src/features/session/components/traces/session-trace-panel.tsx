@@ -4,6 +4,7 @@ import { Activity, ChevronRight, LoaderCircle, RefreshCw, X } from "lucide-react
 import type { SessionTrace, TraceSpan, TelemetryStatus } from "@meerkat/protocol";
 import { formatDate, formatNumber, t, useTranslation } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { TraceSpanItem, spanDepth, formatDuration } from "./session-trace-span";
 import { traceFailureKindLabel, traceFailureStageLabel } from "./trace-diagnostics";
 
@@ -58,7 +59,7 @@ export function TraceSidebar({
           </Button>
         ) : null}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <ScrollArea className="min-h-0 flex-1">
         {telemetry &&
         (telemetry.storage === "unavailable" ||
           !telemetry.enabled ||
@@ -123,7 +124,7 @@ export function TraceSidebar({
             {loading ? t("刷新中") : t("暂无执行记录")}
           </p>
         ) : null}
-      </div>
+      </ScrollArea>
     </>
   );
 }

@@ -19,6 +19,7 @@ import { Link } from "react-router";
 import { ProjectActionMenu } from "./sidebar-project-menu";
 import { SidebarSessionItem } from "./sidebar-session-item";
 import { SidebarTooltip } from "@/features/session/components/navigation/sidebar-tooltip";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useSidebarDragSort } from "@/features/session/hooks/use-sidebar-drag-sort";
 import { useSidebarUnpinReveal } from "@/features/session/hooks/use-sidebar-unpin-reveal";
 import { useTranslation } from "@/lib/i18n";
@@ -203,12 +204,12 @@ export function SessionSidebar({
         </div>
       </div>
 
-      {/* 中部可滚动会话树 */}
-      <div
-        ref={viewportRef}
-        onPointerDown={onPointerDown}
-        onClickCapture={onClickCapture}
-        className={`message-list-viewport min-h-0 flex-1 space-y-5 overflow-y-auto px-2 pb-3 ${preview ? "cursor-grabbing" : ""}`}
+      {/* 中部可滚动会话树；拖拽排序与取消置顶定位都需要真实视口节点。 */}
+      <ScrollArea
+        className={`min-h-0 flex-1 ${preview ? "cursor-grabbing" : ""}`}
+        viewportRef={viewportRef}
+        viewportProps={{ onPointerDown, onClickCapture }}
+        contentClassName="space-y-5 px-2 pb-3"
       >
         {pinnedSessions.length > 0 ? (
           <section aria-label={t("置顶会话")}>
@@ -492,7 +493,7 @@ export function SessionSidebar({
             </div>
           ) : null}
         </section>
-      </div>
+      </ScrollArea>
 
       {preview
         ? createPortal(

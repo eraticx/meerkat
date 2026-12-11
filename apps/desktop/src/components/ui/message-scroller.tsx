@@ -9,6 +9,7 @@ import {
 } from "./message-scroller-primitive";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n";
+import { ScrollAreaPrimitive, ScrollBar } from "@/components/ui/scroll-area";
 
 import { Button } from "@/components/ui/button";
 import { ArrowDownIcon } from "lucide-react";
@@ -37,31 +38,56 @@ function MessageScroller({
   );
 }
 
-/** 承载滚动视口与原生事件，允许透传 ref 给分页与选文功能。 */
+/**
+ * 承载滚动视口与原生事件，允许透传 ref 给分页与选文功能。
+ *
+ * 视口由 Base UI ScrollArea 接管：原生滚动条被隐藏并替换为悬浮轨道，
+ * 真实滚动节点仍然只有一个，控制器与外部 ref 共用同一元素。
+ */
 function MessageScrollerViewport({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Viewport>) {
   return (
-    <MessageScrollerPrimitive.Viewport
-      data-slot="message-scroller-viewport"
-      className={cn(
-        "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible",
-        className,
-      )}
-      {...props}
-    />
+    <ScrollAreaPrimitive.Root
+      data-slot="message-scroller-scroll-area"
+      className="relative flex size-full min-h-0 min-w-0 flex-col"
+    >
+      <ScrollAreaPrimitive.Viewport
+        render={<MessageScrollerPrimitive.Viewport />}
+        data-slot="message-scroller-viewport"
+        role="region"
+        style={{ overflowX: "hidden" }}
+        className={cn(
+          "size-full min-h-0 min-w-0 scroll-fade-b overscroll-contain contain-content data-pending-scroll:invisible",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </ScrollAreaPrimitive.Viewport>
+      <ScrollBar />
+    </ScrollAreaPrimitive.Root>
   );
 }
 
-/** 排列可测量条目并提供消息区域的无障碍语义。 */
+/**
+ * 排列可测量条目并提供消息区域的无障碍语义。
+ *
+ * 内容节点同时作为 ScrollArea 的测量目标，流式输出与历史前插引起的尺寸变化
+ * 会驱动悬浮滚动条同步更新。
+ */
 function MessageScrollerContent({
   className,
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Content>) {
   return (
-    <MessageScrollerPrimitive.Content
+    <ScrollAreaPrimitive.Content
+      render={<MessageScrollerPrimitive.Content />}
       data-slot="message-scroller-content"
+      role="log"
+      style={{ minWidth: 0 }}
       className={cn("flex h-max min-h-full flex-col gap-6", className)}
       {...props}
     />

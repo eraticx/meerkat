@@ -5,7 +5,7 @@ import { telemetrySpanSnapshotSchema, type TelemetrySpanSnapshot } from "@meerka
 import { TELEMETRY_FORMAT_VERSION, TELEMETRY_SCHEMA } from "./storage-schema.js";
 import type { StorageRequest, StoredPage, StoredTrace } from "./storage-protocol.js";
 import { milliseconds } from "./snapshot.js";
-import { ModelPerformanceStore } from "./performance-store.js";
+import { modelPerformanceSample, type ModelPerformanceSample } from "./model-performance.js";
 
 const port = requirePort();
 function requirePort() {
@@ -17,10 +17,8 @@ function requireDatabase(): BetterSqlite3.Database {
   return database;
 }
 const options = workerData as { file: string; historyDays: number; nativeBinding?: string };
-const performanceStore = new ModelPerformanceStore(
-  requireDatabase,
-  options.historyDays * 86_400_000,
-);
+/** 读取行数上限：仅限制扫描与逐行解析成本，不参与统计口径；达到上限时窗口样本可能不足。 */
+const PERFORMANCE_SCAN_LIMIT = 500;
 let database: BetterSqlite3.Database | undefined;
 let maintenance: NodeJS.Timeout | undefined;
 let cleanup: NodeJS.Immediate | undefined;
@@ -98,7 +96,6 @@ function open(): void {
 function write(input: TelemetrySpanSnapshot[]): void {
   if (input.length > 128) throw new Error("TELEMETRY_BATCH_INVALID");
   const db = requireDatabase();
-  const committed: TelemetrySpanSnapshot[] = [];
   const received = Date.now();
   const insert = db.prepare(
     "INSERT INTO telemetry_span VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(trace_id, span_id) DO NOTHING",
@@ -156,10 +153,8 @@ function write(input: TelemetrySpanSnapshot[]): void {
         received,
         span.status.code === "ERROR" ? 1 : 0,
       );
-      committed.push(span);
     }
   })();
-  performanceStore.committed(committed, received);
 }
 
 /** 按当前保留窗口查询，物理清理尚未完成也不会返回过期记录。 */
@@ -235,9 +230,33 @@ function tracePage(input: Extract<StorageRequest, { method: "trace" }>): StoredP
   };
 }
 
-/** Reads shared aggregates and excludes only explicitly identified in-memory duplicates. */
-function performance(input: Extract<StorageRequest, { method: "performance" }>) {
-  return performanceStore.read(input.sessionId, input.memoryKeys);
+/**
+ * 返回最近 limit 个有效模型样本（按 Span 开始时间降序），跳过调用方内存中已存在的 Span。
+ * 读取行数上限只限制扫描与解析成本，不改变统计口径；达到上限时返回样本可能不足 limit。
+ */
+function performance(
+  input: Extract<StorageRequest, { method: "performance" }>,
+): ModelPerformanceSample[] {
+  const keys = new Set(input.memoryKeys);
+  const samples: ModelPerformanceSample[] = [];
+  const rows = requireDatabase()
+    .prepare(
+      `SELECT span.snapshot_json AS snapshot FROM telemetry_span_entity AS entity
+    JOIN telemetry_span AS span
+      ON span.trace_id = entity.trace_id AND span.span_id = entity.span_id
+    WHERE entity.entity_type = 'session' AND entity.entity_scope = '' AND entity.entity_id = ?
+      AND span.received_at_ms > ? AND span.name = 'pi.model' AND span.status_code <> 'ERROR'
+    ORDER BY span.start_time_ms DESC LIMIT ?`,
+    )
+    .iterate(input.sessionId, cutoff(), PERFORMANCE_SCAN_LIMIT);
+  for (const row of rows) {
+    if (samples.length >= input.limit) break;
+    const span = JSON.parse((row as { snapshot: string }).snapshot) as TelemetrySpanSnapshot;
+    if (keys.has(`${span.context.traceId}:${span.context.spanId}`)) continue;
+    const sample = modelPerformanceSample(span);
+    if (sample) samples.push(sample);
+  }
+  return samples;
 }
 
 /** 小批次清理后重建受影响摘要，父节点缺失时不补造记录。 */
