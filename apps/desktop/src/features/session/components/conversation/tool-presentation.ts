@@ -120,14 +120,16 @@ const TOOL_KINDS: Readonly<Record<string, ToolKind>> = {
   },
 };
 
-function readCompactArg(tool: SessionToolView, key: string): string | null {
+function readStringArg(tool: SessionToolView, key: string): string | null {
   if (!key || typeof tool.args !== "object" || tool.args === null || Array.isArray(tool.args)) {
     return null;
   }
   const value = (tool.args as Record<string, unknown>)[key];
-  if (typeof value !== "string") return null;
-  const compact = value.replace(/\s+/g, " ").trim();
-  return compact || null;
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function readCompactArg(tool: SessionToolView, key: string): string | null {
+  return readStringArg(tool, key)?.replace(/\s+/g, " ").trim() ?? null;
 }
 
 function toolTarget(tool: SessionToolView, key: string): string | null {
@@ -154,6 +156,8 @@ type ToolPresentation = {
   label: string;
   target: string | null;
   scope?: string | null;
+  /** 可作为标题显示的 Shell 命令原文，缺少时沿用状态文案。 */
+  command: string | null;
   icon: ToolIcon;
 };
 
@@ -165,10 +169,11 @@ function listSeparator(): string {
  * 根据单条调用的真实状态生成工具行文案。
  * @param tool 调用名称、参数及结果状态。
  * @param active 所属轮次是否仍在执行。
- * @returns 本地化状态、参数摘要及对应图标。
+ * @returns 本地化状态、参数摘要、对应图标与可用的命令原文。
  */
 export function presentTool(tool: SessionToolView, active: boolean): ToolPresentation {
-  const kind = TOOL_KINDS[tool.toolName.toLowerCase()];
+  const name = tool.toolName.toLowerCase();
+  const kind = TOOL_KINDS[name];
   if (!kind) {
     const label =
       active && tool.status === "preparing"
@@ -182,7 +187,7 @@ export function presentTool(tool: SessionToolView, active: boolean): ToolPresent
               : tool.status === "completed"
                 ? t("已调用工具")
                 : t("工具结果未记录");
-    return { label, target: tool.toolName, icon: "tool" };
+    return { label, target: tool.toolName, command: null, icon: "tool" };
   }
   const category = t(kind.category);
   const label =
@@ -206,6 +211,7 @@ export function presentTool(tool: SessionToolView, active: boolean): ToolPresent
     label,
     target: toolTarget(tool, kind.targetKey),
     ...(scope ? { scope } : {}),
+    command: name === "bash" ? readStringArg(tool, kind.targetKey) : null,
     icon: kind.icon,
   };
 }
@@ -215,25 +221,27 @@ export function presentTool(tool: SessionToolView, active: boolean): ToolPresent
  * @param tools 原始顶层调用，按身份去重统计总次数。
  * @param visibleTools 列表中的同级调用，按呈现顺序统计类别频次。
  * @param active 当前分组是否仍在执行。
- * @returns 本地化的摘要标题与顶层调用总次数。
+ * @param expanded 分组展开后，由工具行展示命令标题。
+ * @returns 摘要标题、顶层调用总次数。标题为命令原文时也返回其执行状态。
  */
 export function presentToolGroup(
   tools: readonly SessionToolView[],
   visibleTools: readonly SessionToolView[],
   active: boolean,
-): { label: string; count: string } {
+  expanded: boolean,
+): { label: string; count: string; commandStatus?: string } {
   const unique = [...new Map(tools.map((tool) => [tool.key, tool])).values()];
+  const count = t("{count} 次调用", { count: unique.length });
   const running = active ? unique.filter((tool) => tool.status === "running") : [];
+  if (running.length > 1) {
+    return { label: t("{count} 项操作正在执行", { count: running.length }), count };
+  }
   const root =
     running.at(-1) ??
     (active
       ? unique.findLast((tool) => tool.status === "preparing" || tool.status === "pending")
       : undefined);
-
-  let label: string;
-  if (running.length > 1) {
-    label = t("{count} 项操作正在执行", { count: running.length });
-  } else if (root) {
+  if (root) {
     let current: SessionToolView = root;
     while (current.toolName.toLowerCase() === "codemode" && current.status !== "preparing") {
       const child = current.children?.findLast((tool) => tool.status === "running");
@@ -241,16 +249,25 @@ export function presentToolGroup(
       current = child;
     }
     const presentation = presentTool(current, true);
-    label = [presentation.label, presentation.target].filter(Boolean).join(" ");
-  } else {
-    const counts = new Map<string, number>();
-    for (const tool of visibleTools) {
-      const category = t(TOOL_KINDS[tool.toolName.toLowerCase()]?.category ?? "工具调用");
-      counts.set(category, (counts.get(category) ?? 0) + 1);
+    if (!presentation.command) {
+      return { label: [presentation.label, presentation.target].filter(Boolean).join(" "), count };
     }
-    label = [...counts]
-      .map(([category, count]) => (count > 1 ? `${category} ×${count}` : category))
-      .join(listSeparator());
+    if (!expanded) {
+      return {
+        label: presentation.command,
+        count,
+        commandStatus: presentation.label,
+      };
+    }
   }
-  return { label, count: t("{count} 次调用", { count: unique.length }) };
+
+  const counts = new Map<string, number>();
+  for (const tool of visibleTools) {
+    const category = t(TOOL_KINDS[tool.toolName.toLowerCase()]?.category ?? "工具调用");
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+  }
+  const label = [...counts]
+    .map(([category, frequency]) => (frequency > 1 ? `${category} ×${frequency}` : category))
+    .join(listSeparator());
+  return { label, count };
 }

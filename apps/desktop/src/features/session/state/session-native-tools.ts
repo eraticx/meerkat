@@ -51,7 +51,12 @@ export function appendNativeToolViews(
     const current = tools[key];
     const live = observed?.[key];
     const result = results.get(call.id);
-    const completed = call.finishedAt !== null;
+    const status =
+      call.finishedAt !== null || current?.result !== undefined
+        ? "completed"
+        : live?.status === "running" || call.status === "running"
+          ? "running"
+          : "pending";
     const parent = call.parentInvocationId ? invocations[call.parentInvocationId] : undefined;
     tools[key] = {
       ...current,
@@ -68,12 +73,10 @@ export function appendNativeToolViews(
         : {}),
       args: inputs.has(call.id) ? inputs.get(call.id) : (current?.args ?? live?.args ?? {}),
       ...(live?.startedAt === undefined ? {} : { startedAt: live.startedAt }),
-      status:
-        completed || current?.result !== undefined
-          ? "completed"
-          : live?.status === "running" || call.status === "running"
-            ? "running"
-            : "pending",
+      ...(status === "running" && live?.partialResult !== undefined
+        ? { partialResult: live.partialResult }
+        : {}),
+      status,
       ...(result &&
       typeof result === "object" &&
       "isError" in result &&
