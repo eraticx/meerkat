@@ -13,6 +13,8 @@ const DEFAULT_TIMEOUT_SECONDS = 30;
 const MAX_TIMEOUT_SECONDS = 120;
 const MAX_REDIRECTS = 20;
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+const MAX_TEXT_RESULT_BYTES = 4 * 1024 * 1024;
+const MAX_METADATA_PREVIEW_BYTES = 16 * 1024;
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const FALLBACK_USER_AGENT = "Meerkat webfetch";
@@ -49,10 +51,10 @@ type WebFetchResult =
   { kind: "text"; response: FetchResponse } | { kind: "image"; image: ImageResponse };
 
 /**
- * Creates the built-in web reader aligned with OpenCode's current contract.
+ * Creates the built-in HTTP(S) reader for text and images.
  *
  * The tool follows bounded HTTP(S) redirects. It does not send credentials, retain cookies or
- * execute page JavaScript. Text responses are retained in full up to the five-megabyte limit.
+ * execute page JavaScript. Oversized text results are returned as marked previews.
  *
  * @returns A read-only Agent tool that returns requested text formats or inline image content.
  */
@@ -96,12 +98,7 @@ export function createWebFetchTool(): AgentTool {
         : timeoutSignal;
       try {
         const result = await fetchWebContent(requiredString(args, "url"), format, signal);
-        if (result.kind === "text") {
-          return textToolResult(
-            `${result.response.content}\n\n来源：${result.response.finalUrl}`,
-            result.response,
-          );
-        }
+        if (result.kind === "text") return createTextFetchResult(result.response);
         return {
           content: [
             { type: "text" as const, text: `图片来源：${result.image.finalUrl}` },
@@ -131,6 +128,75 @@ export function createWebFetchTool(): AgentTool {
       }
     },
   });
+}
+
+/** 将转换后的正文只放在文本块中，并在返回前限制整个结果的 JSON 字节数。 */
+function createTextFetchResult({ content, ...details }: FetchResponse) {
+  const buildResult = (body: string, notice = "", truncated = false) =>
+    textToolResult(`${body}${notice}\n\n来源：${details.finalUrl}`, {
+      ...details,
+      ...(truncated ? { truncated: true } : {}),
+    });
+  const serializedBytes = (result: ReturnType<typeof buildResult>) =>
+    Buffer.byteLength(JSON.stringify(result), "utf8");
+  // UTF-16 长度是 JSON 中正文字节数的下界，可跳过明显超限的完整序列化。
+  if (content.length + serializedBytes(buildResult("")) <= MAX_TEXT_RESULT_BYTES) {
+    const full = buildResult(content);
+    if (serializedBytes(full) <= MAX_TEXT_RESULT_BYTES) return full;
+  }
+
+  const bodyNotice = (omitted: number) =>
+    omitted > 0 ? `\n\n正文已截断 ${String(omitted)}字符` : "";
+  // UTF-16 长度也是省略码点数的上界，用它预留提示的数字位数。
+  const maxBodyNotice = bodyNotice(content.length);
+  let metadataNotice = "";
+  const bodyBudget = () =>
+    MAX_TEXT_RESULT_BYTES - serializedBytes(buildResult("", maxBodyNotice + metadataNotice, true));
+  let available = bodyBudget();
+  if (available < MAX_METADATA_PREVIEW_BYTES) {
+    // 留出正文预览空间，最后才裁剪出现在来源行中的最终 URL。
+    for (const field of ["title", "contentType", "requestedUrl", "finalUrl"] as const) {
+      const value = details[field];
+      if (value === undefined) continue;
+      const preview = takeJsonStringPrefix(value, MAX_METADATA_PREVIEW_BYTES);
+      if (preview.omitted === 0) continue;
+      details[field] = `${preview.text}…`;
+      metadataNotice = "\n\n抓取元数据已截断";
+      available = bodyBudget();
+      if (available >= MAX_METADATA_PREVIEW_BYTES) break;
+    }
+  }
+  // 空正文结果已经计入元数据、来源和提示的开销，正文只使用剩余字节。
+  const preview = takeJsonStringPrefix(content, available);
+  return buildResult(preview.text, bodyNotice(preview.omitted) + metadataNotice, true);
+}
+
+/** 按 JSON 字符串的转义后字节数保留完整码点，并统计实际省略的码点数。 */
+function takeJsonStringPrefix(value: string, limit: number): { text: string; omitted: number } {
+  let bytes = 0;
+  let end = 0;
+  let omitted = 0;
+  for (const character of value) {
+    if (omitted === 0) {
+      const size = jsonStringCodePointBytes(character);
+      if (bytes + size <= limit) {
+        bytes += size;
+        end += character.length;
+        continue;
+      }
+    }
+    omitted += 1;
+  }
+  return { text: value.slice(0, end), omitted };
+}
+
+function jsonStringCodePointBytes(character: string): number {
+  const unit = character.charCodeAt(0);
+  if (unit === 0x22 || unit === 0x5c) return 2;
+  if (unit < 0x20 || (character.length === 1 && unit >= 0xd800 && unit <= 0xdfff)) {
+    return JSON.stringify(character).length - 2;
+  }
+  return unit < 0x80 ? 1 : Buffer.byteLength(character, "utf8");
 }
 
 /** Fetches one bounded text or image response while revalidating every redirect target. */

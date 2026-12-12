@@ -25,6 +25,10 @@ Backend 为每个 `SessionHost` 创建工具集合，并在创建 Pi `AgentSessi
 
 `find` 和 `grep` 都使用应用随包提供的固定版本 `rg`，通过 `MEERKAT_RG_PATH` 传入绝对路径；运行时不搜索系统 `PATH`，也不触发 Pi 的联网下载。发布准备阶段会校验平台二进制的 SHA-256，Backend 启动时会校验文件存在、可执行且能响应 `--version`；校验失败视为安装不完整。`find` 继续由 Pi 原生定义驱动，Backend 注入 `glob()` 操作并规范化 Windows 反斜杠与前导 `./` 以对齐 Pi 1.8 相对路径模式；`grep` 保留应用的 `mode=count` 和递归敏感文件排除，并对齐 Pi 的 `glob`、大小写、字面量、上下文和结果上限参数。普通搜索在 `rg` 参数和解析结果两层排除敏感文件。
 
+`webfetch` 的响应体读取上限为 5 MiB，解压后的响应体也受此限制。超过读取上限会返回工具错误。文本结果以转换后的正文为准，正文和来源保存在 `content[0].text`，`details` 保存请求 URL、最终 URL、状态码、内容类型、格式和可选标题。
+
+文本结果序列化为 JSON 后最多占 4 MiB（UTF-8），计入转义、来源、提示和元数据。超出预算时仍返回成功结果，沿 Unicode 码点边界保留正文开头并设置 `details.truncated: true`。正文省略的码点数通过「正文已截断 N字符」提示。预览空间不足时可裁剪过长的元数据，裁剪字段带「…」，正文会提示「抓取元数据已截断」。JSON 响应超限时同样返回文本预览。
+
 ## 回复文件变更记录
 
 项目 Session 的文件观察器记录 `edit/write` 的实际前后内容，以及受支持的 `bash rm` 删除。Backend 通过 `SessionManager.appendCustomEntry()` 保存 `custom.response.file_operations`，归属原工具调用对应的 Assistant；工具最终失败、超时或取消不抹掉已经完成的变更。记录来自执行时的事实，不通过后来的磁盘或 Git 状态重建，也不回填旧历史中未记录的删除。
