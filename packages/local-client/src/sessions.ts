@@ -1,5 +1,6 @@
 import {
   compactSessionRequestSchema,
+  compactUuidSchema,
   continueSessionRequestSchema,
   continueSessionResponseSchema,
   type ContinueSessionRequest,
@@ -255,6 +256,20 @@ export async function followUpSession(
     queueSessionMessageRequestSchema.parse(value),
   );
   return readRunAcceptance(response, sessionId);
+}
+
+/**
+ * 撤回指定会话中仍在等待的消息。条目已离开队列时也成功返回，不影响已开始的回复。
+ * @param sessionId - 会话 ID。
+ * @param messageId - 快照或实时队列帧中的待发消息 ID。
+ * @returns 后端完成处理时返回，会话不存在或请求失败时抛出错误。
+ */
+export async function deleteQueuedSessionMessage(
+  sessionId: string,
+  messageId: string,
+): Promise<void> {
+  const id = compactUuidSchema.parse(messageId);
+  await request(`${sessionPath(sessionId)}/queued-messages/${id}`, { method: "DELETE" });
 }
 
 export async function abortSession(sessionId: string): Promise<void> {

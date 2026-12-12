@@ -7,7 +7,7 @@ import {
   type QuotedUserMessage,
   type RunAcceptance,
 } from "@meerkat/protocol";
-import { readSessionMode } from "../planning/planning.js";
+import { isPlanInvocation, readSessionMode } from "../planning/planning.js";
 import { readSessionPlans } from "../planning/plan-documents.js";
 import { restoreRuntimeWindow } from "../runtime/runtime-window.js";
 import { prepareSessionReplacement } from "../history/message-replacement.js";
@@ -17,6 +17,7 @@ import { SessionBusyError } from "../errors.js";
 import type { SessionHostContent } from "./host-content.js";
 import type { HostOperation } from "./host-operation.js";
 import type { SessionHostOptions } from "./host-types.js";
+import type { UserEntryBindings } from "./user-entry-bindings.js";
 import type { UserQuoteBindings } from "./user-quote-bindings.js";
 import { replaceLastUserMessage, startSessionPrompt } from "../execution/prompt-operation.js";
 
@@ -25,6 +26,7 @@ interface HostInputOptions {
   readonly operation: HostOperation;
   readonly content: SessionHostContent;
   readonly host: SessionHostOptions;
+  readonly entries: UserEntryBindings;
   readonly quotes: UserQuoteBindings;
   readonly agentId: () => string;
   readonly blocked: () => boolean;
@@ -213,19 +215,38 @@ export class SessionHostInputs {
     mode: "steer" | "follow-up",
     text: string,
     images: ImageContent[],
+    quoted: QuotedUserMessage | undefined,
+    attachmentIds: readonly string[],
     onAppended?: (entryId: string) => void,
-    quoted?: QuotedUserMessage,
-    attachmentIds: readonly string[] = [],
   ): Promise<RunAcceptance> {
     const options = this.options;
-    if (options.blocked() || options.content.images.active) throw new SessionBusyError();
+    if (
+      options.blocked() ||
+      options.content.images.active ||
+      isPlanInvocation(quoted?.body ?? text)
+    )
+      throw new SessionBusyError();
     const current = mode === "steer" ? options.content.runs.currentRun : null;
     const run =
       current && current.finishedAt === null ? options.content.runs.getHandle(current.id) : null;
-    return options.content.runs.inputs.withInput(attachmentIds, () =>
-      options.quotes.queue(mode, text, images, onAppended, quoted).then((disposition) => {
-        return { disposition, run: disposition === "queued" ? run : null };
-      }),
+    const session = options.session();
+    const discard = onAppended ? options.entries.add(images, onAppended) : () => undefined;
+    return options.content.runs.inputs.withInput(
+      attachmentIds,
+      async () => {
+        try {
+          const disposition =
+            mode === "steer"
+              ? await session.steer(text, images)
+              : await session.followUp(text, images);
+          if (disposition === "handled") discard();
+          return { disposition, run: disposition === "queued" ? run : null };
+        } catch (error) {
+          discard();
+          throw error;
+        }
+      },
+      { quoted, discard },
     );
   }
 }

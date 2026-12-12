@@ -133,16 +133,18 @@ export function SessionComposer({
           widgets={widgets.filter(({ placement }) => placement === "aboveEditor")}
         />
 
+        <ComposerQueuedMessages
+          key={`queue:${workspace.selectedSessionId ?? "new-session"}`}
+          queue={workspace.view}
+          onDelete={workspace.deleteQueuedMessage}
+        />
+
         {/* Prompt Input 组合消费原有草稿与动作，问卷和任务保留独立插槽。 */}
         <InputGroup className="h-auto flex-col items-stretch rounded-2xl border-border/80 bg-card p-3 shadow-xs transition-all focus-within:border-ring/40 focus-within:ring-2 focus-within:ring-ring/15 has-disabled:bg-card has-disabled:opacity-100 dark:bg-card dark:has-disabled:bg-card has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/15">
           <SessionTodoList
             key={workspace.selectedSessionId ?? "new-session"}
             view={workspace.view}
             isStopping={workspace.isStopping}
-          />
-          <ComposerQueuedMessages
-            key={`queue:${workspace.selectedSessionId ?? "new-session"}`}
-            view={workspace.view}
           />
           {questionnaire ? (
             <SessionQuestionnaire

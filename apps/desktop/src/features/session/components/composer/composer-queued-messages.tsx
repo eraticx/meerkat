@@ -1,26 +1,24 @@
-import { Popover } from "@base-ui/react/popover";
-import { ChevronUp } from "lucide-react";
+import { useState } from "react";
+import { LoaderCircle, X } from "lucide-react";
+import type { QueuedSessionMessage } from "@meerkat/protocol";
 
+import { Button } from "@/components/ui/button";
 import type { SessionView } from "@/features/session/state/session-store";
 import { useTranslation } from "@/lib/i18n";
 
-/**
- * 预览活跃会话的待发消息，展开后按各队列的顺序显示完整入队文本。
- * @param props 当前会话的运行状态和队列文本。运行结束或队列清空时卸载浮层。
- */
+/** Displays the pending input above the editor with a cancel action for each message. */
 export function ComposerQueuedMessages({
-  view,
+  queue,
+  onDelete,
 }: {
-  readonly view: Pick<SessionView, "isActive" | "steering" | "followUp"> | null;
+  readonly queue: Pick<SessionView, "steering" | "followUp"> | null;
+  readonly onDelete: (messageId: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const steering = view?.isActive ? view.steering : [];
-  const followUp = view?.isActive ? view.followUp : [];
-  const groups = [
-    { id: "steering", label: t("引导"), messages: steering },
-    { id: "follow-up", label: t("后续"), messages: followUp },
-  ].filter(({ messages }) => messages.length > 0);
-  const hasMessages = groups.length > 0;
+  const steering = queue?.steering ?? [];
+  const followUp = queue?.followUp ?? [];
+  const hasMessages = steering.length > 0 || followUp.length > 0;
+  const deleteLabel = t("删除待发送消息");
 
   return (
     <>
@@ -33,66 +31,79 @@ export function ComposerQueuedMessages({
           : t("队列为空")}
       </span>
       {hasMessages ? (
-        <Popover.Root>
-          <Popover.Trigger
-            type="button"
-            title={t("查看排队消息")}
-            className="group/queue mb-2 flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-left text-xs outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/40 data-popup-open:bg-muted/70"
+        <div className="mb-2 rounded-xl border border-border/60 bg-muted/30">
+          <p className="px-3 pt-1.5 text-xs font-medium text-muted-foreground">{t("待发送")}</p>
+          <ul
+            tabIndex={0}
+            aria-label={t("待发送")}
+            className="max-h-40 divide-y divide-border/40 overflow-y-auto overscroll-contain rounded-b-xl px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
           >
-            <span className="shrink-0 font-medium text-foreground">{t("队列")}</span>
-            <span aria-hidden="true" className="min-w-0 flex-1 text-muted-foreground">
-              {groups.map(({ id, messages }) => (
-                <span key={id} className="block truncate" data-locale-skip>
-                  {messages[0]}
-                </span>
-              ))}
-            </span>
-            <ChevronUp
-              aria-hidden="true"
-              className="size-3.5 shrink-0 text-muted-foreground group-data-popup-open/queue:rotate-180"
-            />
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner
-              side="top"
-              align="start"
-              sideOffset={20}
-              collisionPadding={8}
-              collisionAvoidance={{ side: "none", align: "shift" }}
-              className="z-50 outline-hidden"
-            >
-              <Popover.Popup className="flex max-h-[min(20rem,var(--available-height))] w-(--anchor-width) max-w-(--available-width) flex-col rounded-xl border border-border bg-popover text-popover-foreground shadow-md outline-hidden">
-                <Popover.Title className="shrink-0 border-b border-border/50 px-3 py-2 text-sm font-medium">
-                  {t("队列")}
-                </Popover.Title>
-                <div
-                  tabIndex={0}
-                  className="min-h-0 space-y-3 overflow-y-auto overscroll-contain rounded-b-xl px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
-                >
-                  {groups.map(({ id, label, messages }) => (
-                    <div key={id}>
-                      <h3 className="flex items-baseline gap-1.5 text-xs font-medium text-muted-foreground">
-                        {label} <span className="tabular-nums">{messages.length}</span>
-                      </h3>
-                      <ol className="mt-1 list-decimal space-y-1.5 pl-5 text-sm leading-5 marker:text-muted-foreground">
-                        {messages.map((message, index) => (
-                          <li
-                            key={index}
-                            data-locale-skip
-                            className="wrap-anywhere whitespace-pre-wrap select-text"
-                          >
-                            {message}
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  ))}
-                </div>
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
+            {steering.map((message) => (
+              <QueuedMessageRow
+                key={message.id}
+                message={message}
+                label={t("引导")}
+                deleteLabel={deleteLabel}
+                onDelete={onDelete}
+              />
+            ))}
+            {followUp.map((message) => (
+              <QueuedMessageRow
+                key={message.id}
+                message={message}
+                label={t("后续")}
+                deleteLabel={deleteLabel}
+                onDelete={onDelete}
+              />
+            ))}
+          </ul>
+        </div>
       ) : null}
     </>
+  );
+}
+
+function QueuedMessageRow({
+  message,
+  label,
+  deleteLabel,
+  onDelete,
+}: {
+  readonly message: QueuedSessionMessage;
+  readonly label: string;
+  readonly deleteLabel: string;
+  readonly onDelete: (messageId: string) => Promise<void>;
+}) {
+  const [deleting, setDeleting] = useState(false);
+
+  return (
+    <li className="flex min-w-0 items-start gap-2 py-1.5 text-xs leading-6">
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span
+        data-locale-skip
+        className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap select-text"
+      >
+        {message.text}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        className="shrink-0 text-muted-foreground hover:text-destructive"
+        title={deleteLabel}
+        aria-label={deleteLabel}
+        disabled={deleting}
+        onClick={async () => {
+          setDeleting(true);
+          try {
+            await onDelete(message.id);
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      >
+        {deleting ? <LoaderCircle className="animate-spin" /> : <X />}
+      </Button>
+    </li>
   );
 }

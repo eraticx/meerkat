@@ -396,6 +396,8 @@ class SessionRuntimeProjection {
       }
       return [frame, this.control()];
     }
+    // 队列随产品状态更新，持久 Run 状态可以先于较早入队的实时帧到达。
+    if (frame.event === "queue") return at < BigInt(this.stateMark) ? [] : [frame];
     if (at < BigInt(this.controlMark)) return [];
     if (frame.event === "tool_progress") {
       if (at < BigInt(this.cursor)) return [];

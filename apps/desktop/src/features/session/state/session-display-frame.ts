@@ -2,6 +2,7 @@ import type {
   PiAgentSessionEvent,
   PiExtensionError,
   SessionUiRequest,
+  SessionMessageQueue,
   SessionSnapshot,
   SessionState,
   SessionPerformance,
@@ -16,6 +17,7 @@ import type { ToolExecutionEvent } from "./session-tool-state";
 export type SessionDisplayFrame =
   | { event: "snapshot"; data: SessionSnapshot }
   | { event: "state"; data: SessionState }
+  | { event: "queue"; data: SessionMessageQueue }
   | { event: "performance"; data: SessionPerformance }
   | { event: "pi"; data: PiAgentSessionEvent }
   | { event: "extension_ui"; data: SessionUiRequest }

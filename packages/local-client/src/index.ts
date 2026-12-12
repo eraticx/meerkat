@@ -15,6 +15,7 @@ export {
   continueSession,
   createSession,
   clearSessionTitleError,
+  deleteQueuedSessionMessage,
   deleteSession,
   followUpSession,
   forkSession,
