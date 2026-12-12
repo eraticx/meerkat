@@ -4,6 +4,7 @@ import type {
   PiExtensionError,
   SessionUiRequest,
   PiSessionStreamEvent,
+  SessionMessageQueue,
   SessionState,
 } from "@meerkat/protocol";
 import { serializePiSessionEvent } from "./event-serializer.js";
@@ -16,10 +17,12 @@ const omittedPiEvents = new Set([
   "turn_end",
   "agent_end",
   "entry_appended",
+  "queue_update",
 ]);
 
 export type SessionStreamFrame =
   | { event: "state"; data: SessionState }
+  | { event: "queue"; data: SessionMessageQueue }
   | { event: "pi"; data: PiAgentSessionEvent }
   | { event: "extension_ui"; data: SessionUiRequest }
   | { event: "extension_error"; data: PiExtensionError };
@@ -44,6 +47,12 @@ export class SessionStreamHub {
   public publishState(createState: () => SessionState): void {
     if (this.observer.hasSubscribers())
       this.observer.publish({ event: "state", data: createState() });
+  }
+
+  /** 只发送待发送队列，保留客户端当前运行和草稿状态。 */
+  public publishQueue(createQueue: () => SessionMessageQueue): void {
+    if (this.observer.hasSubscribers())
+      this.observer.publish({ event: "queue", data: createQueue() });
   }
 
   /** 工具仅发布有界进度；已提交 Entry 由引用通道传递，模型增量由持久事件和预览通道传递。 */

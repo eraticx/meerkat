@@ -49,6 +49,7 @@ export class SessionHostProjection {
       input.description,
       input.ui,
       history,
+      input.runs.inputs.queueFor(input.session.agent)?.snapshot(),
       includeStreaming,
     );
     return {
@@ -68,7 +69,12 @@ export class SessionHostProjection {
 
   private captureState() {
     const input = this.current();
-    const state = createSessionState(input.session, input.description, input.ui);
+    const state = createSessionState(
+      input.session,
+      input.description,
+      input.ui,
+      input.runs.inputs.queueFor(input.session.agent)?.snapshot(),
+    );
     const leafId = this.storage.latestEntryId(input.description.sessionId);
     return {
       ...state,

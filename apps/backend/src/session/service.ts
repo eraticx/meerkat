@@ -347,7 +347,7 @@ export class SessionService {
     this.attachments.adoptUploads(sessionId, attachmentIds);
     return await (
       await this.registry.get(sessionId)
-    ).steer(message, images, undefined, quoted, attachmentIds);
+    ).queueMessage("steer", message, images, quoted, attachmentIds);
   }
 
   public async followUp(
@@ -360,7 +360,14 @@ export class SessionService {
     this.attachments.adoptUploads(sessionId, attachmentIds);
     return await (
       await this.registry.get(sessionId)
-    ).followUp(message, images, undefined, quoted, attachmentIds);
+    ).queueMessage("follow-up", message, images, quoted, attachmentIds);
+  }
+
+  /** 在已加载的会话中撤回待发消息。目标已离开队列时幂等返回，会话不存在时抛错。 */
+  public deleteQueuedMessage(sessionId: string, messageId: string): void {
+    if (!this.repository.getSession(sessionId)) throw new SessionNotFoundError();
+    this.registry.assertStable(sessionId);
+    this.registry.peek(sessionId)?.deleteQueuedMessage(messageId);
   }
 
   public async abort(sessionId: string): Promise<void> {

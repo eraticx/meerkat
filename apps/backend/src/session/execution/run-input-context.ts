@@ -1,8 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
-import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
-import { CONTINUATION_ENTRY_TYPE, PLAN_EXECUTION_ENTRY_TYPE } from "@meerkat/protocol";
+import type { AgentSession, SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  CONTINUATION_ENTRY_TYPE,
+  PLAN_EXECUTION_ENTRY_TYPE,
+  type QuotedUserMessage,
+  type SessionMessageQueue,
+} from "@meerkat/protocol";
 import { ApiServiceError } from "../../server/errors.js";
+import { RunInputQueue, type RunInputQueueMode } from "./run-input-queue.js";
 
 const MAX_PENDING_ENTRIES = 256;
 const MAX_PENDING_BYTES = 16 * 1024 * 1024;
@@ -26,27 +32,43 @@ export function isRunInput(entry: SessionEntry): boolean {
   );
 }
 
+interface QueuedInputMetadata {
+  readonly quoted: QuotedUserMessage | undefined;
+  readonly discard: () => void;
+}
+
 interface InputContext {
   readonly operation?: object;
   readonly attachmentIds: readonly string[];
+  readonly queue?: QueuedInputMetadata;
 }
 export interface ConsumedRunInput {
-  readonly mode: "prompt" | "steer" | "follow-up";
+  readonly mode: "prompt" | RunInputQueueMode;
   readonly attachmentIds: readonly string[];
 }
 
 /** Preserves exact input provenance across asynchronous Pi preprocessing and queue consumption. */
 export class RunInputContext {
   private readonly context = new AsyncLocalStorage<InputContext>();
-  private readonly queued = new WeakMap<object, ConsumedRunInput>();
+  private readonly queued = new WeakMap<object, ConsumedRunInput & { mode: RunInputQueueMode }>();
   private readonly queuedTexts = new WeakMap<object, string>();
-  private readonly agents = new WeakMap<Agent, () => void>();
+  private readonly queuedQuotes = new WeakMap<object, QuotedUserMessage | null>();
+  private readonly agents = new WeakMap<Agent, { queue: RunInputQueue; release: () => void }>();
   private readonly releases = new Set<() => void>();
 
-  /** Associates uploads with one API invocation, including asynchronous input hooks. */
-  public withInput<T>(attachmentIds: readonly string[], action: () => T): T {
+  /** Associates uploads and queued quote metadata with one API invocation across asynchronous input hooks. */
+  public withInput<T>(
+    attachmentIds: readonly string[],
+    action: () => T,
+    queue?: QueuedInputMetadata,
+  ): T {
+    const operation = this.context.getStore()?.operation;
     return this.context.run(
-      { ...this.context.getStore(), attachmentIds: [...attachmentIds] },
+      {
+        ...(operation ? { operation } : {}),
+        attachmentIds: [...attachmentIds],
+        ...(queue ? { queue } : {}),
+      },
       action,
     );
   }
@@ -59,6 +81,13 @@ export class RunInputContext {
   /** Returns the exact queued message's text before Pi normalizes images, or undefined if unrecorded. */
   public queuedTextFor(message: object): string | undefined {
     return this.queuedTexts.get(message);
+  }
+
+  /** Reads and releases the quote at commit. Null identifies a queued input with no quote. */
+  public takeQueuedQuote(message: object): QuotedUserMessage | null | undefined {
+    const quoted = this.queuedQuotes.get(message);
+    this.queuedQuotes.delete(message);
+    return quoted;
   }
 
   /** Carries the owning Host operation through models, tools and late asynchronous callbacks. */
@@ -87,42 +116,53 @@ export class RunInputContext {
     );
   }
 
+  /** Reads the live queue bound to this Pi instance, if the runtime is still attached. */
+  public queueFor(agent: Agent): RunInputQueue | undefined {
+    return this.agents.get(agent)?.queue;
+  }
+
   /** Public Agent queue methods expose the exact message that will later be appended by Pi. */
   public bind(agent: Agent): () => void {
     const existing = this.agents.get(agent);
-    if (existing) return existing;
-    const steer = agent.steer;
-    const followUp = agent.followUp;
-    const mode = agent.followUpMode;
-    const remember = (message: AgentMessage, kind: ConsumedRunInput["mode"]) => {
-      if (message.role === "user" && Array.isArray(message.content)) {
-        const first = message.content[0];
-        if (first?.type === "text") this.queuedTexts.set(message, first.text);
-      }
-      this.queued.set(message, {
-        mode: kind,
-        attachmentIds: this.context.getStore()?.attachmentIds ?? [],
-      });
-    };
-    agent.steer = (message) => {
-      remember(message, "steer");
-      steer.call(agent, message);
-    };
-    agent.followUp = (message) => {
-      remember(message, "follow-up");
-      followUp.call(agent, message);
-    };
-    // Several questions cannot share one provider request while each claims its own answer Run.
-    agent.followUpMode = "one-at-a-time";
+    if (existing) return existing.release;
+    const queue = new RunInputQueue(
+      agent,
+      (message: AgentMessage, mode) => {
+        const { attachmentIds, queue } = this.context.getStore() ?? {};
+        if (message.role === "user") {
+          const first = Array.isArray(message.content) ? message.content[0] : undefined;
+          if (first?.type === "text") this.queuedTexts.set(message, first.text);
+          this.queuedQuotes.set(message, queue?.quoted ?? null);
+        }
+        this.queued.set(message, { mode, attachmentIds: attachmentIds ?? [] });
+        return () => {
+          this.queued.delete(message);
+          this.queuedTexts.delete(message);
+          this.queuedQuotes.delete(message);
+          queue?.discard();
+        };
+      },
+      (message) => this.queued.get(message)?.mode,
+    );
     const release = () => {
-      agent.steer = steer;
-      agent.followUp = followUp;
-      agent.followUpMode = mode;
+      queue.dispose();
       this.agents.delete(agent);
       this.releases.delete(release);
     };
-    this.agents.set(agent, release);
+    this.agents.set(agent, { queue, release });
     this.releases.add(release);
+    return release;
+  }
+
+  /** Publishes the live queue until the returned cleanup detaches its Agent. */
+  public observeQueue(
+    session: AgentSession,
+    publish: (readQueue: () => SessionMessageQueue) => void,
+  ): () => void {
+    const release = this.bind(session.agent);
+    const queue = this.queueFor(session.agent);
+    if (!queue) throw new Error("Session input queue is not bound.");
+    queue.observe(session, () => publish(() => queue.snapshot()));
     return release;
   }
 

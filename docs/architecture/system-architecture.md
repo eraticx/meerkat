@@ -35,7 +35,7 @@ flowchart LR
 
 Backend 的 `SessionRegistry` 确保每个已加载 `sessionId` 只有一个 `SessionHost`。Host 直接拥有 `AgentSessionRuntime`、当前 `AgentSession`、独占 operation、Pi 订阅、Extension UI bridge、审批集合和 Trace collector。
 
-prompt、compact、navigate、fork、delete 和 Entry mutation 互斥。steer、follow-up、abort、UI response 和读取可以按 Pi 语义在活动 prompt 期间执行。Project、Agent、permission 或动态 MCP 工具集合变化时，等待 idle 后重建 Host/Runtime。
+prompt、compact、navigate、fork、delete 和 Entry mutation 互斥。steer、follow-up、逐条撤回待发消息、abort、UI response 和读取可以在活动 prompt 期间执行。Project、Agent、permission 或动态 MCP 工具集合变化时，等待 idle 后重建 Host/Runtime。
 
 ## 传输
 

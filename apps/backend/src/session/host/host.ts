@@ -68,9 +68,8 @@ export class SessionHost {
   private readonly ui: SessionUiBridge;
   private readonly runtimeState: RuntimeRebuildState = { requested: false, pending: false };
   private readonly userEntryBindings = new UserEntryBindings();
-  private readonly userQuoteBindings = new UserQuoteBindings(
-    () => this.session,
-    this.userEntryBindings,
+  private readonly userQuoteBindings = new UserQuoteBindings((message) =>
+    this.runs.inputs.takeQueuedQuote(message),
   );
   private windowReloadRequested = false;
   private workspaceReloadRequested = false;
@@ -139,6 +138,7 @@ export class SessionHost {
       operation: this.operation,
       content: this.content,
       host: options,
+      entries: this.userEntryBindings,
       quotes: this.userQuoteBindings,
       agentId: () => this.metadata.agentId,
       blocked: () =>
@@ -242,8 +242,7 @@ export class SessionHost {
       this.disposePromise === null &&
       !this.ui.hasPendingRequests &&
       (this.isInvalid || !this.content.runs.hasPendingWork) &&
-      this.session.getSteeringMessages().length === 0 &&
-      this.session.getFollowUpMessages().length === 0
+      !this.session.agent.hasQueuedMessages()
     );
   }
 
@@ -314,26 +313,22 @@ export class SessionHost {
     return this.inputs.replace(entryId, text, onSettled, quoted);
   }
 
-  /** Queues steering and binds its eventual user Entry. */
-  public steer(
+  /** Queues an input in the selected Pi queue with its attachments and optional quote. */
+  public queueMessage(
+    mode: "steer" | "follow-up",
     text: string,
-    images: ImageContent[] = [],
+    images: ImageContent[],
+    quoted: QuotedUserMessage | undefined,
+    attachmentIds: readonly string[],
     onAppended?: (entryId: string) => void,
-    quoted?: QuotedUserMessage,
-    attachmentIds: readonly string[] = [],
   ): Promise<RunAcceptance> {
-    return this.inputs.queue("steer", text, images, onAppended, quoted, attachmentIds);
+    return this.inputs.queue(mode, text, images, quoted, attachmentIds, onAppended);
   }
 
-  /** Queues a follow-up and binds its eventual user Entry. */
-  public followUp(
-    text: string,
-    images: ImageContent[] = [],
-    onAppended?: (entryId: string) => void,
-    quoted?: QuotedUserMessage,
-    attachmentIds: readonly string[] = [],
-  ): Promise<RunAcceptance> {
-    return this.inputs.queue("follow-up", text, images, onAppended, quoted, attachmentIds);
+  /** 按队列 ID 撤回仍在等待的消息，重复请求或已送出的消息直接返回。 */
+  public deleteQueuedMessage(messageId: string): void {
+    if (this.isInvalid || this.disposePromise) return;
+    this.runs.inputs.queueFor(this.session.agent)?.cancel(messageId);
   }
 
   /** 停止当前操作并等待 Pi settle 和停止记录持久化；空闲时不追溯旧回复。 */
@@ -501,6 +496,9 @@ export class SessionHost {
   private async attachSession(session: AgentSession): Promise<void> {
     this.session = session;
     this.bindingCleanups.push(
+      this.runs.inputs.observeQueue(session, (readQueue) => {
+        if (!this.isInvalid) this.stream.publishQueue(readQueue);
+      }),
       this.operation.observeModelCalls(),
       observeCommittedToolState(
         this.content.runs,
@@ -516,7 +514,6 @@ export class SessionHost {
         () => this.isInvalid,
       ),
       installContinuationProjection(session),
-      this.content.runs.bind(session.agent),
       session.agent.subscribe((event) => {
         if (this.isInvalid) throw this.invalidError;
         if (event.type === "agent_end") this.recoverTools();

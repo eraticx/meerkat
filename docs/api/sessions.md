@@ -37,6 +37,7 @@ POST   /api/sessions/:sessionId/continue
 PUT    /api/sessions/:sessionId/mode
 POST   /api/sessions/:sessionId/steer
 POST   /api/sessions/:sessionId/follow-up
+DELETE /api/sessions/:sessionId/queued-messages/:messageId
 POST   /api/sessions/:sessionId/abort
 POST   /api/sessions/:sessionId/compact
 POST   /api/sessions/:sessionId/compact/cancel
@@ -60,6 +61,8 @@ POST   /api/sessions/:sessionId/ui/:id/respond
 `prompt`、`steer`、`follow-up` 以及 `replace` 可选传 `quotedMessage: { body, quotes }`，其中 `body` 是用户原话，`quotes` 是非空引用数组，`message` 仍是发送给模型的完整文本。Backend 在对应 User Entry 追加后写入 `custom.user.quote` Custom Entry，记录目标 Entry ID、原话与引用，仅供 Desktop 展示、编辑和时间轴使用；不进入模型上下文。没有该标记的旧消息保持原样。
 
 普通 `prompt`、`replace` 和计划实施在原始输入、附件、Run 及事件提交后返回 `202 RunAcceptance`，不等待 Agent settle。回执为 `{ disposition: "accepted" | "queued" | "handled", run: RunHandle | null }`；Handle 包含 `id`、`sessionId` 和接受时的 `status`。`/plan` 等已处理命令返回 handled/null；`steer`、`follow-up` 入队返回 queued，follow-up 不预造 Run，steer 可以带当前活动 Run。接受后的执行结果通过 SSE 和 Entries 表达；HTTP 回执中的状态不能覆盖更新的实时状态。LocalClient 校验接收回执及 Run 的 Session 归属。`compact`、`fork` 和 Entry mutation 等待对应 Pi API 完成；互斥冲突返回 `409`。未知 `entries?since=` 游标返回 `SESSION_ENTRY_CURSOR_INVALID`，客户端应重新读取快照。
+
+会话快照和 `state` 中的 `steering`、`followUp` 按各自的发送顺序返回 `{ id, text }` 数组。队列变化通过 `live.frame.event=queue` 单独发布，两个字段包含完整队列。`id` 是当前进程入队时分配的紧凑 UUID。使用 `DELETE /queued-messages/:messageId` 撤回仍在 Pi 队列中的指定消息。撤回完成或消息已离开队列时均返回 `204`。
 
 编辑重新发送以新路径第一条 Entry 成功入库为切换边界：没有新记录入库时保持原路径；已保存的模型、思考级别、模式或计划选择即使发送失败也继续生效，不恢复旧对话路径。计划实施与图片替换采用同一规则；失败收尾以已提交尾部同步内存和界面，不为一次点击额外追加占位记录。
 

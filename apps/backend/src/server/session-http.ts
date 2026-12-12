@@ -376,6 +376,11 @@ export async function handleSessionRequest(
     writeJson(response, 202, runAcceptanceSchema.parse(acceptance));
     return true;
   }
+  if (action === "queued-messages" && subId && !subAction && request.method === "DELETE") {
+    sessions.deleteQueuedMessage(sessionId, compactUuidSchema.parse(subId));
+    response.writeHead(204).end();
+    return true;
+  }
   if (action === "abort" && request.method === "POST") {
     await sessions.abort(sessionId);
     response.writeHead(204).end();

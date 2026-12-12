@@ -9,12 +9,14 @@ Session store 保存：
 - 当前 Pi Entries 和 `leafId`；
 - 历史不透明游标及其固定 `historyLeafId`，与实时追加推进的活动叶子分别保存；
 - streaming assistant message；
-- steering/follow-up 队列；
+- 带稳定消息 ID 的 steering/follow-up 队列；
 - pending ToolCall 临时视图；
 - 当前 Extension UI dialog；
 - 独立加载的 Trace。
 
 页面沿 `leafId` 解析 Entry branch。持久化 Entry 到达后，以 Backend 的 SQLite 原生正文为准。Desktop 不创建自己的 Message ID、revision 或执行资源。页面仅消费 runtime-v1 持久协议。连接快照先续完固定草稿，再按 responseKey/contentIndex/UTF-16 偏移合并预览；重叠只补尾部，缺口重新同步，完整消息/作废后拒绝迟到预览。已落库事件即使无新增文本也推进游标，旧于快照的回放不覆盖当前控制状态。持久消息按 Entry 引用读取，迟到或非相邻正文补读不移动当前位置；活动叶子由服务端已提交尾部及 state 确认。停止操作使用明确 Run 身份。
+
+待发送列表位于输入框上方。每条消息右侧的删除按钮按会话和消息 ID 撤回，列表随实时 `queue` 帧更新。
 
 `session-runtime-stream.ts` 持有连接内的响应和水位投影；Store 保存权威活动 Run、最后交付记录游标及显示草稿。`session-frame-batcher.ts` 按动画帧复用最新草稿，后台窗口暂停动画帧时仅保留最新草稿。产品/扩展 UI/工具进度通过无持久游标的 live 帧投影，草稿本身不成为模型输入。冷态计划/图片由 Backend 直接投影；完整故障、重连矩阵尚未完成运行验证。
 

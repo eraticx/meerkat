@@ -14,7 +14,7 @@
 
 `getSessionToolInvocationSummaries()` 按最多 32 个内部调用 ID 批量读取摘要、固定输入/结果 Entry 定位和同读视图水位，校验全部身份及当前调用的绑定完整性，不物化正文。`listUnfinishedRunToolInvocations()` 仅分页读取指定 Run 的未完成调用，按内部 ID 续页；重连与正文读取分离，不能用该列表恢复执行许可。
 
-prompt、replace、steer、follow-up 和计划实施返回 RunAcceptance；continue 和图片回执包含真实 RunHandle。客户端校验回执及 Session 归属，写请求不自动重试。
+prompt、replace、steer、follow-up 和计划实施返回 RunAcceptance；continue 和图片回执包含真实 RunHandle。客户端校验回执及 Session 归属，写请求不自动重试。`deleteQueuedSessionMessage()` 使用快照或 `queue` 帧中的消息 ID 逐条撤回。
 
 `runtime-event-stream.ts` 提供 `streamRuntimeEvents()` / `watchRuntimeEvents()`，以 Session 记录 ID 或指定 Run 的 seq 续读；预览、live 和快照不作为已提交事件。初始无游标快照建立基线，重连保留最后已交付的 committed 游标。响应头确认 runtime-v1；握手、格式、游标或身份校验失败直接报错。解码器限制 SSE 块大小，并核对契约、SSE ID 与作用域。
 
