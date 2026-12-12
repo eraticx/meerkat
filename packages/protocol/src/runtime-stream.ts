@@ -10,7 +10,12 @@ import {
   sessionRuntimeEventSchema,
   streamPreviewSchema,
 } from "./session-events.js";
-import { sessionPerformanceSchema, sessionSnapshotSchema, sessionStateSchema } from "./sessions.js";
+import {
+  sessionMessageQueueSchema,
+  sessionPerformanceSchema,
+  sessionSnapshotSchema,
+  sessionStateSchema,
+} from "./sessions.js";
 import { sessionUiRequestSchema } from "./session-ui.js";
 import { piAgentSessionEventSchema } from "./pi-wire-events.js";
 import { piExtensionErrorSchema } from "./pi-wire-ui.js";
@@ -63,6 +68,7 @@ export const sessionLiveFrameSchema = z.discriminatedUnion("event", [
   z.object({ event: z.literal("entry_reference"), data: sessionEntryReferenceSchema }).strict(),
   z.object({ event: z.literal("tool_progress"), data: toolProgressSchema }).strict(),
   z.object({ event: z.literal("state"), data: sessionStateSchema }).strict(),
+  z.object({ event: z.literal("queue"), data: sessionMessageQueueSchema }).strict(),
   // 统计独立补发，不替换历史、草稿或推进持久事件水位。
   z.object({ event: z.literal("performance"), data: sessionPerformanceSchema }).strict(),
   z
@@ -79,6 +85,7 @@ export const sessionLiveFrameSchema = z.discriminatedUnion("event", [
             "turn_end",
             "agent_end",
             "entry_appended",
+            "queue_update",
           ].includes(event.type),
       ),
     })

@@ -26,6 +26,7 @@ import type {
   PiAssistantMessage,
   PiExtensionError,
   PiSessionEntry,
+  QueuedSessionMessage,
   Session,
   SessionMode,
   SessionPlan,
@@ -67,8 +68,8 @@ export interface SessionView extends SessionUiState, SessionRuntimeViewState, Se
   readonly cacheHitPercentage: number | null;
   /** 后端从完整当前分支恢复的工作模式。 */
   readonly mode: SessionMode;
-  readonly steering: readonly string[];
-  readonly followUp: readonly string[];
+  readonly steering: readonly QueuedSessionMessage[];
+  readonly followUp: readonly QueuedSessionMessage[];
   readonly tools: Readonly<Record<string, SessionToolView>>;
   readonly titleGenerationError: string | null;
   readonly extensionErrors: readonly PiExtensionError[];
@@ -394,6 +395,10 @@ function reduceSessionFrames(
       views = { ...views, [sessionId]: { ...current, performance: frame.data } };
       continue;
     }
+    if (frame.event === "queue") {
+      views = { ...views, [sessionId]: { ...current, ...frame.data } };
+      continue;
+    }
     if (frame.event === "state") {
       const snapshot = frame.data;
       const draftPending = snapshot.isStreaming || current.pendingBodyIds.length > 0;
@@ -458,8 +463,6 @@ function applyPiEvent(view: SessionView, event: PiAgentSessionEvent): SessionVie
       return { ...view, isActive: false, streamingMessage: null };
     case "compaction_end":
       return { ...view, isActive: view.isActive || event.willRetry };
-    case "queue_update":
-      return { ...view, steering: event.steering, followUp: event.followUp };
     default:
       return view;
   }

@@ -94,6 +94,21 @@ export const sessionPerformanceSchema = z
   .strict();
 export type SessionPerformance = z.infer<typeof sessionPerformanceSchema>;
 
+/** 进程内待发消息的身份与预览，入队时分配 ID，尚无对应的 Pi Entry。 */
+export const queuedSessionMessageSchema = z
+  .object({ id: compactUuidSchema, text: z.string() })
+  .strict();
+export type QueuedSessionMessage = z.infer<typeof queuedSessionMessageSchema>;
+
+/** 每个队列独立保持 Pi 的发送顺序。 */
+export const sessionMessageQueueSchema = z
+  .object({
+    steering: z.array(queuedSessionMessageSchema),
+    followUp: z.array(queuedSessionMessageSchema),
+  })
+  .strict();
+export type SessionMessageQueue = z.infer<typeof sessionMessageQueueSchema>;
+
 export const sessionSnapshotSchema = z
   .object({
     session: sessionSchema,
@@ -115,8 +130,7 @@ export const sessionSnapshotSchema = z
     isStreaming: z.boolean(),
     isCompacting: z.boolean(),
     streamingMessage: piAssistantMessageSchema.nullable(),
-    steering: z.array(z.string()),
-    followUp: z.array(z.string()),
+    ...sessionMessageQueueSchema.shape,
     pendingToolCallIds: z.array(z.string()),
     pendingUiRequest: sessionUiRequestSchema.nullable(),
     /** Recoverable automatic-title failure shown without exposing provider output. */

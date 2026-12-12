@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import {
   compactSession,
+  deleteQueuedSessionMessage,
   listSessions,
   setSessionModel,
   setSessionThinkingLevel,
@@ -300,6 +301,24 @@ export function useSessionWorkspace(isActive: boolean) {
     setError,
   });
 
+  /** 撤回当前会话中的指定队列项。连接正常时由实时事件更新，断线时补读快照。 */
+  const deleteQueuedMessage = async (messageId: string): Promise<void> => {
+    if (!selectedSessionId) return;
+    const sessionId = selectedSessionId;
+    const epoch = navigationToken.current;
+    setError(null);
+    try {
+      await deleteQueuedSessionMessage(sessionId, messageId);
+      if (
+        navigationToken.current === epoch &&
+        !useSessionStore.getState().views[sessionId]?.isConnected
+      )
+        await refreshSnapshot(sessionId);
+    } catch (cause) {
+      if (navigationToken.current === epoch) setError(chatWorkspaceErrorMessage(cause));
+    }
+  };
+
   const stop = async (): Promise<void> => {
     if (!selectedSessionId || stoppingSessionId === selectedSessionId) return;
     const sessionId = selectedSessionId;
@@ -488,6 +507,7 @@ export function useSessionWorkspace(isActive: boolean) {
     newSession,
     submit,
     queueMessage,
+    deleteQueuedMessage,
     stop,
     compact,
     ...listActions,

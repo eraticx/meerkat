@@ -5,6 +5,7 @@ import {
   type SessionUiRequest,
   type Session,
   type SessionHistory,
+  type SessionMessageQueue,
 } from "@meerkat/protocol";
 
 import { toJsonSafe } from "../stream/event-serializer.js";
@@ -19,10 +20,11 @@ export function createSessionSnapshot(
   metadata: Session,
   pendingUiRequest: SessionUiRequest | null,
   history: SessionHistory,
+  queue: SessionMessageQueue | undefined,
   includeStreaming = true,
 ) {
   return {
-    ...createSessionState(session, metadata, pendingUiRequest, includeStreaming),
+    ...createSessionState(session, metadata, pendingUiRequest, queue, includeStreaming),
     entries: history.entries,
     ...(history.entryReferences
       ? { entryReferences: history.entryReferences, entryOrder: history.entryOrder }
@@ -37,6 +39,7 @@ export function createSessionState(
   session: AgentSession,
   metadata: Session,
   pendingUiRequest: SessionUiRequest | null,
+  queue: SessionMessageQueue | undefined,
   includeStreaming = false,
 ) {
   const streaming = session.state.streamingMessage;
@@ -50,8 +53,7 @@ export function createSessionState(
       includeStreaming && streaming?.role === "assistant"
         ? piAssistantMessageSchema.parse(toJsonSafe(streaming))
         : null,
-    steering: [...session.getSteeringMessages()],
-    followUp: [...session.getFollowUpMessages()],
+    ...(queue ?? { steering: [], followUp: [] }),
     pendingToolCallIds: [...session.state.pendingToolCalls],
     pendingUiRequest,
     titleGenerationError: getTitleGenerationError(session),
