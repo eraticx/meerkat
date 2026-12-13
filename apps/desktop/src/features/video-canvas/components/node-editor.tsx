@@ -177,12 +177,16 @@ export function CanvasNodeEditor({
               </div>
             );
           })}
-          {references.length > 1 ? (
-            <p className="text-xs text-amber-600">每次仅支持一张输入图，编辑前请保留一项引用。</p>
+          {inputLimits && references.length > inputLimits.maxInputImages ? (
+            <p className="text-xs text-amber-600">
+              当前模型最多支持 {inputLimits.maxInputImages} 张输入图，当前已选 {references.length}{" "}
+              张，请移除多余输入图或更换模型。
+            </p>
           ) : null}
           {inputLimits ? (
             <p className="text-xs text-muted-foreground">
-              输入图{inputLimits.inputBytesExclusive ? "小于" : "不超过"}{" "}
+              当前模型最多支持 {inputLimits.maxInputImages} 张输入图；单张
+              {inputLimits.inputBytesExclusive ? "小于" : "不超过"}{" "}
               {inputLimits.maxInputBytes / (1024 * 1024)} MiB，格式为
               {inputLimits.squareInputOnly
                 ? "正方形 PNG"

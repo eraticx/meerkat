@@ -2,6 +2,7 @@ import {
   canvasDefinitionSchema,
   type CanvasDefinition,
   type CanvasImageNode,
+  type CanvasPrompt,
   type CanvasReference,
   type CanvasVideoNode,
   type VideoAsset,
@@ -100,6 +101,64 @@ export function addCanvasReference(
   if (mention && target?.nodeType === "image" && target.config.generation)
     target.config.generation.prompt.segments.push({ type: "reference", referenceId: reference.id });
   return canvasDefinitionSchema.parse(next);
+}
+
+/** 确保图片节点存在目标输入图引用（不替换已有引用），并同步更新该节点的提示词草稿。 */
+export function applyCanvasPromptWithReference(
+  definition: CanvasDefinition,
+  targetNodeId: string,
+  source: CanvasReference["source"],
+  referenceId: string,
+  prompt: CanvasPrompt,
+): CanvasDefinition {
+  const next = structuredClone(definition);
+  const target = next.nodes.find((node) => node.nodeId === targetNodeId);
+  if (target?.nodeType !== "image" || !target.config.generation) return definition;
+  let reference = next.references.find(
+    (item) =>
+      item.targetNodeId === targetNodeId && JSON.stringify(item.source) === JSON.stringify(source),
+  );
+  if (!reference) {
+    const references = next.references
+      .filter((item) => item.targetNodeId === targetNodeId)
+      .sort((a, b) => a.order - b.order);
+    references.forEach((item, index) => {
+      item.order = index;
+    });
+    reference = {
+      id: referenceId,
+      targetNodeId,
+      source,
+      usage: "input-image",
+      order: references.length,
+    };
+    next.references.push(reference);
+  }
+  target.config.generation.prompt = prompt;
+  return canvasDefinitionSchema.parse(next);
+}
+
+/** 返回直接或间接引用当前节点的下游画布节点 ID，避免 @ 补全列出成环候选。 */
+export function downstreamCanvasNodeIds(
+  definition: CanvasDefinition,
+  sourceNodeId: string,
+): ReadonlySet<string> {
+  const children = new Map<string, string[]>();
+  for (const reference of definition.references) {
+    if (reference.source.kind !== "node-output") continue;
+    const targets = children.get(reference.source.nodeId) ?? [];
+    targets.push(reference.targetNodeId);
+    children.set(reference.source.nodeId, targets);
+  }
+  const visited = new Set<string>();
+  const queue = [...(children.get(sourceNodeId) ?? [])];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || visited.has(current)) continue;
+    visited.add(current);
+    for (const next of children.get(current) ?? []) queue.push(next);
+  }
+  return visited;
 }
 
 /** 删除关系时同时移除它的全部结构化标签，避免隐藏图片继续参与输入。 */

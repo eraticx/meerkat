@@ -17,6 +17,7 @@ import { describeConfiguredImageModel } from "../model/image-configuration.js";
 import { describeConfiguredVideoModel } from "../model/video-configuration.js";
 import { ApiServiceError } from "../server/errors.js";
 
+export const CANVAS_IMAGE_MAX_INPUTS = 16;
 export const CANVAS_IMAGE_INPUT_BYTES = 20 * 1024 * 1024;
 export const CANVAS_IMAGE_OUTPUT_BYTES = 24 * 1024 * 1024;
 
@@ -82,6 +83,10 @@ export function describeCanvasImageModel(
   const { limits } = description;
   const inheritsSizes = !configured.imageSizes?.length;
   const sizes = inheritsSizes ? description.defaultCanvasSizes : configured.imageSizes;
+  const maxInputImages = Math.min(
+    CANVAS_IMAGE_MAX_INPUTS,
+    limits.maxInputImages ?? CANVAS_IMAGE_MAX_INPUTS,
+  );
   const maxInputBytes = Math.min(CANVAS_IMAGE_INPUT_BYTES, limits.maxInputBytes ?? Infinity);
   return {
     description,
@@ -101,7 +106,7 @@ export function describeCanvasImageModel(
         defaultSource: description.defaultSource,
       },
       limits: {
-        maxInputImages: 1,
+        maxInputImages,
         maxInputBytes,
         maxOutputBytes: CANVAS_IMAGE_OUTPUT_BYTES,
         requestedCount: 1,

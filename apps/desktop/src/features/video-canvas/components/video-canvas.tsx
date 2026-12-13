@@ -396,6 +396,7 @@ export function VideoCanvas({
                             ) : (
                               <CanvasNodeComposer
                                 key={mediaNode.nodeId}
+                                projectId={projectId}
                                 node={mediaNode}
                                 {...composer}
                               />

@@ -156,7 +156,7 @@ export const canvasImageModelSchema = canvasModelSnapshotSchema.extend({
     .strict(),
   limits: z
     .object({
-      maxInputImages: z.literal(1),
+      maxInputImages: z.number().int().positive(),
       maxInputBytes: z.number().int().positive(),
       /** 本次所有可发布图片合计的字节预算。 */
       maxOutputBytes: z.number().int().positive(),
@@ -187,17 +187,25 @@ export function resolveCanvasImageOperation(
   model: Pick<CanvasImageModel, "operations" | "limits">,
 ): ResolvedCanvasImageOperation {
   const { operations, limits } = model;
-  if (inputImageCount > limits.maxInputImages)
-    return { operation: null, issue: "每次仅支持一张输入图。请在「输入图」中保留一项引用。" };
-
   if (inputImageCount === 0)
     return operations.includes("text-to-image")
       ? { operation: "text-to-image", issue: null }
-      : { operation: null, issue: "当前模型需要一张输入图。请添加引用或选择支持文生图的模型。" };
+      : { operation: null, issue: "当前模型需要输入图。请添加输入图或选择支持文生图的模型。" };
 
-  if (operations.includes("image-edit")) return { operation: "image-edit", issue: null };
-  if (operations.includes("image-to-image")) return { operation: "image-to-image", issue: null };
-  return { operation: null, issue: "当前模型仅支持文生图。请更换模型或移除输入图。" };
+  const operation = operations.includes("image-edit")
+    ? "image-edit"
+    : operations.includes("image-to-image")
+      ? "image-to-image"
+      : null;
+  if (!operation)
+    return { operation: null, issue: "当前模型仅支持文生图。请更换模型或移除输入图。" };
+  if (inputImageCount > limits.maxInputImages)
+    return {
+      operation: null,
+      issue: `当前模型最多支持 ${limits.maxInputImages} 张输入图，当前已选 ${inputImageCount} 张，请移除多余输入图或更换模型。`,
+    };
+
+  return { operation, issue: null };
 }
 
 /** 视频草稿保存提示词、时长、分辨率和文生画幅。首帧通过画布引用保存。 */

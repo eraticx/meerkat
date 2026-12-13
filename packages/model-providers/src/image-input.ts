@@ -18,7 +18,8 @@ export function validateImageInputs(
   images: readonly ImageContent[],
   maxBytes: number,
 ): ValidatedImageInput[] {
-  if (images.length > 16) throw new ImageProviderError("INVALID_REQUEST");
+  if (images.length > 16)
+    throw new ImageProviderError("INVALID_REQUEST", "单次请求最多支持 16 张输入图片。");
   return images.map((image) => {
     if (
       image.data.length > Math.ceil(maxBytes / 3) * 4 ||
