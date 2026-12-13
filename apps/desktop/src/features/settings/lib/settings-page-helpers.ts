@@ -13,9 +13,6 @@ export function toCreateProviderRequest(
     ...(values.type === "image" && values.imageProvider !== undefined
       ? { imageProvider: values.imageProvider }
       : {}),
-    ...(values.type === "video" && values.videoProvider
-      ? { videoProvider: values.videoProvider }
-      : {}),
     name: values.name,
     credential: {
       baseURL: values.baseURL,
@@ -33,9 +30,6 @@ export function toUpdateProviderRequest(
     name: values.name,
     ...(values.type === "image" && values.imageProvider !== undefined
       ? { imageProvider: values.imageProvider }
-      : {}),
-    ...(values.type === "video" && values.videoProvider
-      ? { videoProvider: values.videoProvider }
       : {}),
     credential: {
       baseURL: values.baseURL,

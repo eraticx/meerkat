@@ -53,7 +53,7 @@ function toModelsEndpoint(baseURL: string): URL {
   const endpoint = new URL(baseURL);
   const path = endpoint.pathname.replace(/\/+$/, "");
   // Media connections accept full endpoint URLs; discovery uses their API root.
-  const root = path.replace(/\/(images\/(generations|edits)|videos)$/, "");
+  const root = path.replace(/\/(images\/(generations|edits)|video_generation|videos)$/, "");
   endpoint.pathname = `${root}/models`;
   endpoint.search = "";
   endpoint.hash = "";

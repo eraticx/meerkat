@@ -56,14 +56,15 @@ export type {
   ResolvedImageRequest,
 } from "./image-provider-types.js";
 export { listProviderModels, ProviderModelDiscoveryError } from "./model-discovery.js";
-export { createOpenAIVideosClient, type ProviderVideoJob } from "./openai-videos.js";
 export { getVideoProviderAdapter } from "./video-request.js";
 export { VideoProviderError } from "./video-transport.js";
 export type {
   VideoGenerationInput,
   VideoModelDescription,
+  VideoPreparedRequest,
   VideoProviderAdapter,
   VideoProviderClient,
+  VideoResultSource,
   VideoTaskHandle,
   VideoTaskObservation,
 } from "./video-provider-types.js";

@@ -1,4 +1,4 @@
-import type { ImageModelDescription, VideoModelDescription } from "@meerkat/model-providers";
+import type { ImageModelDescription } from "@meerkat/model-providers";
 import {
   canvasModelSelectionSchema,
   canvasVideoModelSchema,
@@ -121,11 +121,11 @@ export function describeCanvasImageModel(
   };
 }
 
-/** 从所选供应商取视频规格，供预检及目录投影共用。 */
+/** 从所选模型取视频规格，供预检及目录投影共用。 */
 export function describeCanvasVideoModel(
   provider: ModelProvider,
   model: ModelProviderModel,
-): VideoModelDescription | undefined {
+): CanvasVideoModel["specification"] | undefined {
   if (
     !provider.enabled ||
     !provider.credential.hasApiKey ||
@@ -134,7 +134,7 @@ export function describeCanvasVideoModel(
     model.type !== "video"
   )
     return undefined;
-  return describeConfiguredVideoModel(provider.videoProvider, model);
+  return describeConfiguredVideoModel(model);
 }
 
 /**

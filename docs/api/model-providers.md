@@ -2,29 +2,27 @@
 
 ## 配置职责
 
-提供商保存必填模型类型 `type`、名称、Base URL、可选 API Key 和启用状态；每个模型独立保存 `endpointType`、模型 ID、能力、参数和启用状态。一个提供商只管理同一类型的模型，创建后不能修改类型。不同类型、地址或密钥应分别创建提供商。
+提供商保存模型类型 `type`、名称、Base URL、API Key 和启用状态。视频提供商必须配置 HTTPS 地址和 API Key。每个模型独立保存 `endpointType`、模型 ID、能力、参数和启用状态。一个提供商只管理同一类型的模型，创建后不能修改类型。不同类型、地址或密钥应分别创建提供商。
 
-| 提供商 `type` | 界面名称 | 可选模型端点                                                               | 新增模型默认端点    |
-| ------------- | -------- | -------------------------------------------------------------------------- | ------------------- |
-| `chat`        | 文本模型 | `openai-compatible`、`openai-response`、`anthropic`、`google`              | `openai-compatible` |
-| `image`       | 图片模型 | `openai-images`                                                            | `openai-images`     |
-| `video`       | 视频模型 | `minimax-videos`、`agnes-videos`、`mx-ai-videos`、历史配置 `openai-videos` | 按视频服务商派生    |
+| 提供商 `type` | 界面名称 | 可选模型端点                                                  | 新增模型默认端点    |
+| ------------- | -------- | ------------------------------------------------------------- | ------------------- |
+| `chat`        | 文本模型 | `openai-compatible`、`openai-response`、`anthropic`、`google` | `openai-compatible` |
+| `image`       | 图片模型 | `openai-images`                                               | `openai-images`     |
+| `video`       | 视频模型 | `openai-videos`、`minimax-h3-videos`                          | `openai-videos`     |
 
 支持的模型端点：
 
-| `endpointType`      | 界面名称                 | 用途                            |
-| ------------------- | ------------------------ | ------------------------------- |
-| `openai-compatible` | OpenAI Chat Completions  | 对话                            |
-| `openai-response`   | OpenAI Responses         | 对话，默认 `store: false`       |
-| `anthropic`         | Anthropic Messages       | 原生对话，需要提供商 API Key    |
-| `google`            | Gemini                   | 原生对话，需要提供商 API Key    |
-| `openai-images`     | OpenAI Images            | 图片生成与编辑                  |
-| `agnes-videos`      | Agnes Videos             | 文生视频与单 PNG 首帧生成       |
-| `minimax-videos`    | MiniMax Videos           | 文生视频与单 PNG 首帧生成       |
-| `mx-ai-videos`      | MX-AI Videos             | MX-AI 文生视频与单 PNG 首帧生成 |
-| `openai-videos`     | OpenAI-compatible Videos | 旧配置读取和编辑                |
+| `endpointType`      | 界面名称                | 用途                         |
+| ------------------- | ----------------------- | ---------------------------- |
+| `openai-compatible` | OpenAI Chat Completions | 对话                         |
+| `openai-response`   | OpenAI Responses        | 对话，默认 `store: false`    |
+| `anthropic`         | Anthropic Messages      | 原生对话，需要提供商 API Key |
+| `google`            | Gemini                  | 原生对话，需要提供商 API Key |
+| `openai-images`     | OpenAI Images           | 图片生成与编辑               |
+| `openai-videos`     | OpenAI Videos           | 文生视频与单 PNG 首帧生成    |
+| `minimax-h3-videos` | MiniMax H3 V2           | 文生视频与单 PNG 首帧生成    |
 
-提供商填写 API 根地址。路径和鉴权方式由端点适配器处理。图片端点也接受完整的 `/images/generations` 或 `/images/edits` 地址。视频服务商决定请求、查询和下载协议。Base URL 提供访问地址，保留用户填写的版本与代理前缀。MiniMax 追加 `/video_generation`，Agnes 和 MX-AI 追加 `/videos`。已填写的完整创建地址直接使用。
+提供商填写 API 根地址，端点适配器处理路径和鉴权。图片端点也接受完整的 `/images/generations` 或 `/images/edits` 地址。视频模型按各自端点追加 `/videos` 或 `/video_generation`。填写完整视频创建地址时，适配器会先去掉末尾的这两个资源名之一，保留版本与代理前缀。需要分别使用 `/v1` 和 `/v2` 等不同根地址时，请分别创建提供商。
 
 配置持久化到当前环境数据根目录的 `meerkat.json`。提供商与模型都有稳定的内部 ID；模型 ID 为 16 个小写十六进制字符。请求路径中的模型 ID 指内部配置 ID，请求体中的 `modelId` 指上游模型 ID。
 
@@ -156,27 +154,68 @@ GPT Image 2.6 Flare 和 Sunburst 的画布尺寸预设由 OpenAI 适配器提供
 
 ## 视频模型配置
 
-新建视频提供商时填写 `type: "video"`、`videoProvider`、名称及连接。设置按服务商填充默认地址，Backend 校验 HTTPS 地址和 API Key。列表响应返回 `videoProvider`。
+新建视频提供商填写 `type: "video"`、名称和共享连接。新增模型选择端点，提交 `source: "custom"` 和实际上游 `modelId`。可以手动输入，也可以从 `/models` 返回的 ID 中选择。同一提供商可同时配置两个视频端点。模型 ID 和端点都相同的配置不能重复添加。
 
-| `videoProvider` | 默认 Base URL                    | 模型 ID                         | 派生端点         |
-| --------------- | -------------------------------- | ------------------------------- | ---------------- |
-| `minimax`       | `https://api.minimax.io/v2`      | `MiniMax-H3`                    | `minimax-videos` |
-| `agnes`         | `https://apihub.agnes-ai.com/v1` | `agnes-video-2.5-flash`         | `agnes-videos`   |
-| `mx-ai`         | `https://mxzzz.xyz/v1`           | `Minimax H3`、`Minimax H3-768p` | `mx-ai-videos`   |
+桌面端新增模型默认选择 `openai-videos`。已有提供商的 `videoProvider`（`openai` 或 `minimax-h3`）保留用于兼容。API 新增模型时若省略 `endpointType`，按该标记选择默认端点，无标记时使用 `openai-videos`。编辑时省略端点沿用原值。模型卡、画布、创建和续查都以模型的 `endpointType` 为准。
 
-在模型设置中可使用预填 ID，也可将「接口模型 ID」改为服务商给出的 ID。模型规格卡决定画布的模式、时长、分辨率和首帧限制。使用 MX-AI 视频协议时，在提供商设置中选择 MX-AI，填写网关给出的 Base URL、API Key 和接口模型 ID。
+### OpenAI Videos
 
-新增时提交 `source: "custom"` 与实际 `modelId`。使用中转 ID 时，`videoProfileId` 关联当前服务商的内置规格，例如下面的 MiniMax 配置。直接填写官方 ID 时可省略 `videoProfileId`。
+`videoOptions` 设置这个模型实际可用的操作、时长、输出选项及其默认值。`operations` 支持 `text-to-video`、`first-frame-to-video`，可单选或全选。`durations` 为 1–30 范围内的整数秒列表，允许离散选项。所有选项列表都须非空且无重复，默认值必须包含在对应的列表中。
+
+标准尺寸格式使用固定像素尺寸。以下示例也是缺省配置。
 
 ```json
 {
   "source": "custom",
+  "endpointType": "openai-videos",
+  "modelId": "gateway/video-standard",
+  "videoOptions": {
+    "format": "seconds-size",
+    "operations": ["text-to-video", "first-frame-to-video"],
+    "durations": [4, 8, 12],
+    "defaultDuration": 4,
+    "sizes": ["1280x720", "720x1280", "1792x1024", "1024x1792"],
+    "defaultSize": "1280x720"
+  }
+}
+```
+
+支持 `duration`、`resolution` 和 `aspect_ratio` 的中转可选分辨率与画幅格式。下面的配置把时长限制为 5、10 或 15 秒。
+
+```json
+{
+  "source": "custom",
+  "endpointType": "openai-videos",
+  "modelId": "gateway/video-relay",
+  "videoOptions": {
+    "format": "duration-resolution",
+    "operations": ["text-to-video", "first-frame-to-video"],
+    "durations": [5, 10, 15],
+    "defaultDuration": 5,
+    "resolutions": ["720P", "1080P"],
+    "resolution": "720P",
+    "aspectRatios": ["16:9", "9:16"],
+    "defaultAspectRatio": "16:9"
+  }
+}
+```
+
+两种格式的专用字段互斥。编辑同一端点和模型 ID 时，省略 `videoOptions` 保留原设置，传入 `null` 恢复标准默认值。新增、改为其他模型 ID 或切换至此端点时，省略该字段采用标准默认值。列表和详情均返回有效的 `videoOptions`，包括此前没有保存这个字段的模型。`openai-videos` 不接受 `videoProfileId`。
+
+### MiniMax H3 V2
+
+使用 `minimax-h3-videos` 时，填写官方模型 ID 或通过 `videoProfileId` 把中转别名关联到一个内置规格。内置规格决定可用参数，该端点不接受 `videoOptions`。直连根地址可用 `https://api.minimax.io/v2` 或 `https://api.minimax.cn/v2`。
+
+```json
+{
+  "source": "custom",
+  "endpointType": "minimax-h3-videos",
   "modelId": "gateway/minimax-h3",
   "videoProfileId": "MiniMax-H3"
 }
 ```
 
-编辑同一接口模型 ID 时，省略 `videoProfileId` 会保留原关联，传入 `null` 会解除关联，此时 `modelId` 须为内置 ID。更换为新中转 ID 时提交对应的 `videoProfileId`。显式提交 `endpointType` 时须与服务商匹配。画布列出已启用提供商下的已启用视频模型，已有 `openai-videos` 配置可读取和编辑。[视频规格和任务协议](video-generation.md)
+编辑同一端点和模型 ID 时，省略 `videoProfileId` 保留原关联，传入 `null` 解除关联，此时 `modelId` 须为内置 ID。切换到新别名时需要指定对应规格。详见[视频规格和任务协议](video-generation.md)。
 
 ## 模型卡与思考预填
 
@@ -189,7 +228,7 @@ GET /api/model-providers/:providerId/thinking-metadata?endpointType=anthropic&mo
 
 - 文本：`{ modelType: "chat", cards, customParameterSchema }`。Anthropic 提供内置对话模型卡；其他对话端点返回空卡片目录和自定义参数约束。
 - 图片模型卡返回 `{ modelType: "image", imageModels, fallbackSpecification? }`。预设和通用规格来自 `imageProvider` 对应的适配器。模型卡可通过 `defaultCanvasSizes` 提供画布尺寸预设，并通过 `qualities` 提供渲染清晰度选项。OpenAI 兼容模型未匹配预设时，表单用 `fallbackSpecification` 展示通用能力和输出选项。
-- 视频返回 `{ modelType: "video", videoModels }`。MiniMax、Agnes 和 MX-AI 返回各自的模型预设，包括生成模式、时长、画幅、输出档位及首帧限制。`resolution` 表示默认分辨率，提供 `resolutions` 时可在画布选择档位。历史 `openai-videos` 配置返回空模型卡列表。
+- 视频返回 `{ modelType: "video", videoModels }`。MiniMax H3 返回三个旗舰模型预设（`MiniMax-H3`、`MiniMax-H3-Highspeed`、`MiniMax-H3-Lite`），包括生成模式、时长、画幅、输出档位及首帧限制。`resolution` 表示默认分辨率，提供 `resolutions` 时可在画布选择档位。`openai-videos` 返回空的 `videoModels`，可用选项由模型配置中的 `videoOptions` 决定。
 
 思考预填接口返回 `{ thinkingLevels, thinkingMode? }`，仅依据本地 Pi 元数据及所选端点，不请求上游，不读取已保存模型的覆盖设置。未知模型仍可手动配置。
 
@@ -205,7 +244,7 @@ Backend 使用共享连接请求标准 `GET {baseURL}/models`，并将 `data[].i
 
 该操作不依赖模型端点类型。请求设有 15 秒超时和 1 MiB 响应上限，结果不自动保存，也不按模型名称猜测类别、端点或能力；添加时只允许选择当前提供商类型内的端点。API Key 仅在 Backend 到上游的请求中使用。
 
-媒体连接填写完整 `/images/generations`、`/images/edits` 或 `/videos` 地址时，发现接口使用其 API 根地址下的 `/models`。原生 API 或其他服务未提供标准接口时，可手动添加模型 ID。当前不提供独立连接测试。
+媒体连接填写完整 `/images/generations`、`/images/edits`、`/videos` 或 `/video_generation` 地址时，发现接口使用其 API 根地址下的 `/models`。原生 API 或其他服务未提供标准接口时，可手动添加模型 ID。当前不提供独立连接测试。
 
 ## 错误与配置版本
 

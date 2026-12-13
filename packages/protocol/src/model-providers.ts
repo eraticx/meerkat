@@ -17,7 +17,12 @@ import {
   imageResolutionSchema,
 } from "./image-output.js";
 import { compactUuidSchema, shortHexIdSchema } from "./uuid.js";
-import { videoModelPresetSchema, videoProviderSchema, type VideoProvider } from "./video-models.js";
+import {
+  videoModelPresetSchema,
+  videoProviderSchema,
+  videoOptionsSchema,
+  type VideoProvider,
+} from "./video-models.js";
 
 /** 配置模型的 16 位小写十六进制 ID。 */
 export const configuredModelIdSchema = shortHexIdSchema;
@@ -44,9 +49,7 @@ export const modelEndpointTypeSchema = z.enum([
   "openai-response",
   "openai-images",
   "openai-videos",
-  "agnes-videos",
-  "minimax-videos",
-  "mx-ai-videos",
+  "minimax-h3-videos",
   "anthropic",
   "google",
 ]);
@@ -68,7 +71,7 @@ export const modelProviderEndpointTypes: Record<
 > = {
   chat: ["openai-compatible", "openai-response", "anthropic", "google"],
   image: ["openai-images"],
-  video: ["openai-videos", "agnes-videos", "minimax-videos", "mx-ai-videos"],
+  video: ["openai-videos", "minimax-h3-videos"],
 };
 
 /**
@@ -85,20 +88,21 @@ export function getModelProviderType(endpointType: ModelEndpointType): ModelProv
   return type;
 }
 
-type VideoModelEndpoint = "agnes-videos" | "minimax-videos" | "mx-ai-videos" | "openai-videos";
+export type VideoModelEndpoint = "openai-videos" | "minimax-h3-videos";
 
-/** 按已选服务商返回视频协议，缺省时解析为可管理的旧协议。 */
-export function getVideoModelEndpoint(provider?: VideoProvider): VideoModelEndpoint {
+/** 将旧配置的提供商标记转换为省略端点时的兼容默认值。 */
+export function getVideoModelEndpoint(provider: VideoProvider): VideoModelEndpoint {
   switch (provider) {
-    case "agnes":
-      return "agnes-videos";
-    case "minimax":
-      return "minimax-videos";
-    case "mx-ai":
-      return "mx-ai-videos";
-    default:
+    case "openai":
       return "openai-videos";
+    case "minimax-h3":
+      return "minimax-h3-videos";
   }
+}
+
+/** 缩窄到可创建和续查视频任务的端点。 */
+export function isVideoModelEndpoint(endpoint: ModelEndpointType): endpoint is VideoModelEndpoint {
+  return getModelProviderType(endpoint) === "video";
 }
 
 /** 区分可注册为文本客户端的协议。 */
@@ -151,10 +155,26 @@ export const modelProviderModelSchema = z
     imageSizes: imagePixelSizesSchema.optional(),
     /** 中转视频模型关联的内置规格，实际请求使用 modelId。 */
     videoProfileId: z.string().trim().min(1).max(200).optional(),
+    /** 仅 /videos 返回该模型的有效参数格式和能力。 */
+    videoOptions: videoOptionsSchema.optional(),
     enabled: z.boolean(),
   })
   .strict()
   .superRefine((model, context) => {
+    if (model.videoProfileId && model.endpointType !== "minimax-h3-videos") {
+      context.addIssue({
+        code: "custom",
+        path: ["videoProfileId"],
+        message: "仅 MiniMax H3 视频模型可关联内置规格。",
+      });
+    }
+    if (model.videoOptions && model.endpointType !== "openai-videos") {
+      context.addIssue({
+        code: "custom",
+        path: ["videoOptions"],
+        message: "仅 OpenAI Videos 支持自定义视频参数。",
+      });
+    }
     if (model.type === "image" && !model.imageCapabilities) {
       context.addIssue({
         code: "custom",
@@ -187,7 +207,7 @@ export const modelProviderSchema = z
     type: modelProviderTypeSchema,
     /** 图片类型必须显式配置服务商，其他类型不得配置。 */
     imageProvider: imageProviderSchema.optional(),
-    /** 旧视频配置可能缺省。 */
+    /** 仅兼容旧视频提供商，模型可独立选择端点。 */
     videoProvider: videoProviderSchema.optional(),
     name: z.string().trim().min(1).max(100),
     credential: modelProviderCredentialSchema,
@@ -207,7 +227,7 @@ export const modelProviderSchema = z
   )
   .refine((provider) => provider.type === "video" || provider.videoProvider === undefined, {
     path: ["videoProvider"],
-    message: "仅视频类型提供商可以配置视频服务商。",
+    message: "仅视频类型可保留旧视频服务商。",
   });
 
 export type ModelProvider = z.infer<typeof modelProviderSchema>;
@@ -227,7 +247,7 @@ const updateCredentialSchema = createCredentialSchema.extend({
   apiKey: apiKeySchema.nullable().optional(),
 });
 
-/** 新建 provider 时固定模型分类，图片和视频类型各自显式选择服务商。 */
+/** 新建时固定模型分类，视频协议由模型选择。 */
 export const createModelProviderRequestSchema = z
   .object({
     type: modelProviderTypeSchema,
@@ -248,9 +268,9 @@ export const createModelProviderRequestSchema = z
       message: "图片类型提供商必须选择服务商，其他类型不得配置图片服务商。",
     },
   )
-  .refine((provider) => (provider.type === "video") === (provider.videoProvider !== undefined), {
+  .refine((provider) => provider.type === "video" || provider.videoProvider === undefined, {
     path: ["videoProvider"],
-    message: "视频类型提供商必须选择视频服务商。",
+    message: "仅视频类型可指定旧视频服务商。",
   });
 
 export type CreateModelProviderRequest = z.infer<typeof createModelProviderRequestSchema>;
@@ -320,7 +340,7 @@ export const updateModelProviderResponseSchema = createModelProviderResponseSche
 export type UpdateModelProviderResponse = z.infer<typeof updateModelProviderResponseSchema>;
 
 const modelMutationBaseShape = {
-  /** 选定视频服务商时由 Backend 派生，其他配置需要明确传入。 */
+  /** 视频模型可沿用原端点或兼容默认值，其他模型须显式指定。 */
   endpointType: modelEndpointTypeSchema.optional(),
   thinkingLevels: modelThinkingLevelsSchema.optional(),
   thinkingMode: modelThinkingModeSchema.optional(),
@@ -333,6 +353,8 @@ const modelMutationBaseShape = {
   imageSizes: imagePixelSizesSchema.optional(),
   /** 中转视频模型采用的内置规格。null 清除关联。 */
   videoProfileId: z.string().trim().min(1).max(200).nullable().optional(),
+  /** 仅 openai-videos 使用。省略沿用同一模型的设置，null 恢复标准默认值。 */
+  videoOptions: videoOptionsSchema.nullable().optional(),
   enabled: z.boolean().optional(),
 };
 

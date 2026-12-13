@@ -5,6 +5,7 @@ import {
   type CanvasPrompt,
   type CanvasReference,
   type CanvasVideoNode,
+  type CanvasWorkflow,
   type VideoAsset,
 } from "@meerkat/protocol";
 
@@ -34,6 +35,23 @@ export function newImageNode(title = "图片"): CanvasImageNode {
       },
     },
   };
+}
+
+/** 获取草稿的首帧引用。仅在来源与已保存定义一致时复用它的图片元数据。 */
+export function videoNodeFirstFrame(
+  draft: CanvasDefinition,
+  workflow: CanvasWorkflow | null,
+  nodeId: string,
+) {
+  const reference = draft.references.find(
+    (ref) => ref.targetNodeId === nodeId && ref.usage === "first-frame",
+  );
+  const saved = workflow?.definition.references.find((ref) => ref.id === reference?.id);
+  const image =
+    reference && JSON.stringify(saved?.source) === JSON.stringify(reference.source)
+      ? workflow?.referenceImages[reference.id]
+      : undefined;
+  return { reference, image };
 }
 
 /** 初始化视频草稿，首帧来源由独立引用表达。 */

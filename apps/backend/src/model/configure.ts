@@ -12,7 +12,6 @@ import {
   getChatModelThinking,
   getCustomModelParameterSchema,
   getImageProviderAdapter,
-  getVideoProviderAdapter,
   ImageProviderError,
   InvalidImageModelProfileError,
   listChatModelCards,
@@ -43,7 +42,7 @@ import {
 import type { MeerkatConfig } from "../storage/config.js";
 import type { MeerkatConfigStore } from "../storage/config-store.js";
 import { createConfiguredChatClient } from "./chat-client.js";
-import { hasValidVideoConnection } from "./video-configuration.js";
+import { hasValidVideoConnection, videoAdapterForEndpoint } from "./video-configuration.js";
 import {
   hasModelId,
   InvalidStoredModelConfigurationError,
@@ -158,9 +157,7 @@ export class ModelProviderService {
     if (!isChatModelEndpoint(endpointType))
       return listModelProviderModelCardsResponseSchema.parse({
         modelType: "video",
-        videoModels: provider.videoProvider
-          ? getVideoProviderAdapter(provider.videoProvider).presets
-          : [],
+        videoModels: videoAdapterForEndpoint(endpointType).presets,
       });
     return listModelProviderModelCardsResponseSchema.parse({
       modelType: provider.type,
@@ -262,10 +259,7 @@ export class ModelProviderService {
    */
   public async createProvider(request: CreateModelProviderRequest): Promise<ModelProvider> {
     return this.runSerializedMutation(async () => {
-      if (
-        request.videoProvider &&
-        !hasValidVideoConnection(request.videoProvider, request.credential)
-      )
+      if (request.type === "video" && !hasValidVideoConnection(request.credential))
         throw new InvalidModelProviderConfigurationError(
           "视频服务商需要有效的 HTTPS API 地址和 API Key。",
         );
@@ -330,12 +324,10 @@ export class ModelProviderService {
         throw new InvalidModelProviderConfigurationError("仅视频类型提供商可以配置视频服务商。");
       const videoProvider = request.videoProvider ?? current.videoProvider;
       const credential = updateCredential(current.credential, request.credential);
-      if (videoProvider && !hasValidVideoConnection(videoProvider, credential))
+      if (current.type === "video" && !hasValidVideoConnection(credential))
         throw new InvalidModelProviderConfigurationError(
           "视频服务商需要有效的 HTTPS API 地址和 API Key。",
         );
-      if (videoProvider !== current.videoProvider && Object.keys(current.models).length)
-        throw new InvalidModelProviderConfigurationError("请为新视频服务商单独创建提供商。");
       if (
         !credential.apiKey &&
         Object.values(current.models).some(
@@ -630,17 +622,13 @@ export class ModelProviderService {
   }
 }
 
-/** 校验模型协议属于所选分类，视频协议还须匹配该提供商的服务商。 */
+/** 提供商只限制模型分类，具体协议由各模型选择。 */
 function assertProviderEndpointType(
   provider: StoredProvider,
   endpointType: ModelEndpointType,
 ): void {
-  if (
-    getModelProviderType(endpointType) !== provider.type ||
-    (provider.type === "video" && getVideoModelEndpoint(provider.videoProvider) !== endpointType)
-  ) {
+  if (getModelProviderType(endpointType) !== provider.type)
     throw new ModelProviderTypeMismatchError("模型端点与提供商的模型类型不匹配。");
-  }
 }
 
 function resolveStoredModel(
@@ -650,7 +638,9 @@ function resolveStoredModel(
 ) {
   const endpointType =
     request.endpointType ??
-    (provider.videoProvider && getVideoModelEndpoint(provider.videoProvider));
+    (provider.type === "video"
+      ? (current?.endpointType ?? getVideoModelEndpoint(provider.videoProvider ?? "openai"))
+      : undefined);
   if (!endpointType) throw new InvalidModelProviderConfigurationError("请指定模型端点类型。");
   assertProviderEndpointType(provider, endpointType);
   try {

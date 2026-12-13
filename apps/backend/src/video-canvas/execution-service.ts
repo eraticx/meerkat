@@ -18,6 +18,10 @@ import {
   type CanvasVideoTask,
   type PreparedCanvasVideoCall,
 } from "./video-model-service.js";
+import {
+  definiteVideoSubmissionFailure,
+  unconfirmedVideoSubmission,
+} from "./video-submission-errors.js";
 import type { CanvasWorkspace } from "./workspace.js";
 
 const log = getLogger("canvas.execution");
@@ -363,30 +367,20 @@ export class CanvasExecutionService {
           providerError?.code ?? (receivedReceipt ? "RECEIPT_SAVE_FAILED" : "UNEXPECTED_ERROR"),
         httpStatus: status,
         networkPhase: providerError?.network?.phase,
+        transportCode: providerError?.network?.code,
+        responseReason: providerError?.response?.reason,
+        providerErrorCode: providerError?.response?.providerErrorCode,
+        contentType: providerError?.response?.contentType,
+        responseKeys: providerError?.response?.topLevelKeys,
       });
-      if (providerError?.code === "QUEUE_FULL") {
+      const definiteFailureMessage = definiteVideoSubmissionFailure(providerError);
+      if (definiteFailureMessage) {
         await this.finishVideoFailure(
           projectId,
           execution,
           "failed",
           "CALL_FAILED",
-          "视频服务当前排队已满，未创建任务，请稍后重试。",
-        );
-      } else if (
-        providerError?.code === "HTTP_ERROR" &&
-        status !== undefined &&
-        status >= 400 &&
-        status < 500 &&
-        status !== 408
-      ) {
-        await this.finishVideoFailure(
-          projectId,
-          execution,
-          "failed",
-          "CALL_FAILED",
-          status === 404
-            ? "视频创建接口返回 HTTP 404。请核对服务商、Base URL 和接口模型 ID。"
-            : `视频服务拒绝创建任务（HTTP ${status}）。`,
+          definiteFailureMessage,
         );
       } else {
         await this.finishVideoFailure(
@@ -479,24 +473,6 @@ export class CanvasExecutionService {
       }
     });
   }
-}
-
-/** 根据已确认的创建阶段提供可展示的原因。 */
-function unconfirmedVideoSubmission(
-  error: VideoProviderError | undefined,
-  receivedReceipt: boolean,
-): string {
-  if (receivedReceipt) return "视频服务已返回任务编号，本地保存回执失败。";
-  if (error?.code === "INVALID_RESPONSE" || error?.code === "RESPONSE_TOO_LARGE")
-    return "无法从视频服务的创建回执中取得有效任务编号。";
-  if (error?.code === "NETWORK_ERROR") {
-    if (error.network?.phase === "response-body")
-      return "已收到视频服务响应，但读取任务回执时连接中断或超时。";
-    return "创建请求连接中断或超时，无法确认视频服务是否已接收。";
-  }
-  if (error?.httpStatus !== undefined)
-    return `视频服务返回 HTTP ${error.httpStatus}，无法确认任务是否已创建。`;
-  return "无法确认视频任务是否已创建。";
 }
 
 function videoDeadline(execution: CanvasExecution): number {

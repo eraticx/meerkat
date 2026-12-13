@@ -1,10 +1,4 @@
-import {
-  AGNES_VIDEO_BASE_URL,
-  MINIMAX_VIDEO_BASE_URL,
-  MX_AI_VIDEO_BASE_URL,
-  getVideoModelEndpoint,
-  modelProviderEndpointTypes,
-} from "@meerkat/protocol";
+import { modelProviderEndpointTypes } from "@meerkat/protocol";
 import type {
   ImageProvider,
   ImageQuality,
@@ -12,7 +6,6 @@ import type {
   ModelProvider,
   ModelProviderModel,
   ModelProviderType,
-  VideoProvider,
 } from "@meerkat/protocol";
 import { t } from "./i18n";
 
@@ -29,20 +22,6 @@ export const imageProviderLabels: Record<ImageProvider, string> = {
   openai: "OpenAI",
 };
 
-/** 视频模型设置中显示的供应商名称。 */
-export const videoProviderLabels: Record<VideoProvider, string> = {
-  agnes: "Agnes",
-  minimax: "MiniMax",
-  "mx-ai": "MX-AI",
-};
-
-/** 为新连接填充对应服务商的官方 API 根地址。 */
-export const videoProviderBaseUrls: Record<VideoProvider, string> = {
-  agnes: AGNES_VIDEO_BASE_URL,
-  minimax: MINIMAX_VIDEO_BASE_URL,
-  "mx-ai": MX_AI_VIDEO_BASE_URL,
-};
-
 /** GPT Image 清晰度在画布和模型规格卡中使用同一组显示名。 */
 export const imageQualityLabels: Record<ImageQuality, string> = {
   auto: "自动",
@@ -53,13 +32,9 @@ export const imageQualityLabels: Record<ImageQuality, string> = {
   max: "最高",
 };
 
-/** 新模型的默认端点由提供商类型及视频服务商决定。 */
-export function defaultModelEndpoint(
-  provider: Pick<ModelProvider, "type" | "videoProvider">,
-): ModelEndpointType {
-  return provider.type === "video"
-    ? getVideoModelEndpoint(provider.videoProvider)
-    : modelProviderEndpointTypes[provider.type][0];
+/** 新模型使用所属分类的首个端点，编辑时沿用已保存的端点。 */
+export function defaultModelEndpoint(provider: Pick<ModelProvider, "type">): ModelEndpointType {
+  return modelProviderEndpointTypes[provider.type][0];
 }
 
 /** Stable labels shared by model configuration and configured-model lists. */
@@ -69,10 +44,8 @@ export const modelEndpointLabels: Record<ModelEndpointType, string> = {
   anthropic: "Anthropic Messages",
   google: "Gemini",
   "openai-images": "图片模型",
-  "openai-videos": "OpenAI-compatible Videos",
-  "agnes-videos": "Agnes Videos",
-  "minimax-videos": "MiniMax Videos",
-  "mx-ai-videos": "MX-AI Videos",
+  "openai-videos": "OpenAI Videos",
+  "minimax-h3-videos": "MiniMax H3 V2",
 };
 
 /**

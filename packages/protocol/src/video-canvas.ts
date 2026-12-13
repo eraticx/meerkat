@@ -14,7 +14,10 @@ import { imageMediaTypeSchema } from "./attachments.js";
 import { compactUuidSchema } from "./uuid.js";
 import {
   videoModelAspectRatioSchema,
-  videoModelPresetSchema,
+  canvasVideoSpecificationSchema,
+  type CanvasVideoSpecification,
+  type VideoPixelSize,
+  videoPixelSizeSchema,
   videoResolutionSchema,
 } from "./video-models.js";
 
@@ -208,7 +211,7 @@ export function resolveCanvasImageOperation(
   return { operation, issue: null };
 }
 
-/** 视频草稿保存提示词、时长、分辨率和文生画幅。首帧通过画布引用保存。 */
+/** 视频草稿保存时长和当前格式的输出参数。保留旧草稿的画幅和分辨率。 */
 export const canvasVideoGenerationSchema = z
   .object({
     prompt: z.string().max(32_000),
@@ -220,6 +223,7 @@ export const canvasVideoGenerationSchema = z
             parameters: z
               .object({
                 durationSeconds: z.int().positive().optional(),
+                size: videoPixelSizeSchema.optional(),
                 aspectRatio: videoModelAspectRatioSchema.optional(),
                 resolution: videoResolutionSchema.optional(),
               })
@@ -236,10 +240,72 @@ export type CanvasVideoGeneration = z.infer<typeof canvasVideoGenerationSchema>;
 export const canvasVideoModelSchema = canvasModelSnapshotSchema
   .extend({
     action: z.literal("generate-video"),
-    specification: videoModelPresetSchema,
+    specification: canvasVideoSpecificationSchema,
   })
   .strict();
 export type CanvasVideoModel = z.infer<typeof canvasVideoModelSchema>;
+
+type VideoParameters = CanvasVideoGeneration["actions"]["generate-video"]["parameters"];
+
+/** 旧草稿只恢复有确切像素预设的画幅和档位，其他组合要求用户重新选择。 */
+const legacyVideoSizes: Readonly<Record<string, VideoPixelSize>> = {
+  "720P/16:9": "1280x720",
+  "720P/9:16": "720x1280",
+  "1080P/16:9": "1920x1080",
+  "1080P/9:16": "1080x1920",
+};
+
+/**
+ * 按模型规格还原草稿默认值并检查选项。画布与 Backend 在提交前共用此结果。
+ * @param parameters 当前节点的草稿，不修改传入值。
+ * @param spec 所选模型的有效参数和能力。
+ * @param hasFirstFrame 是否引用了首帧，MiniMax 在此模式由图片决定画幅。
+ * @returns 可选时长、当前参数及首个阻塞原因。存在阻塞时不得提交。
+ */
+export function resolveCanvasVideoParameters(
+  parameters: VideoParameters,
+  spec: CanvasVideoSpecification,
+  hasFirstFrame: boolean,
+) {
+  const durations =
+    spec.format === "minimax-h3"
+      ? Array.from(
+          { length: spec.durationSeconds.max - spec.durationSeconds.min + 1 },
+          (_, i) => spec.durationSeconds.min + i,
+        )
+      : spec.durations;
+  const durationSeconds =
+    parameters.durationSeconds ??
+    (spec.format === "minimax-h3" ? spec.durationSeconds.default : spec.defaultDuration);
+  const operation = hasFirstFrame ? "first-frame-to-video" : "text-to-video";
+  let issue: string | null = null;
+  if (!spec.operations.includes(operation))
+    issue = hasFirstFrame
+      ? "所选模型不支持首帧，请移除首帧或更换模型。"
+      : "所选模型需要一张 PNG 首帧。";
+  else if (!durations.includes(durationSeconds)) issue = "请重新选择输出时长。";
+
+  if (spec.format === "seconds-size") {
+    const legacy = parameters.resolution || parameters.aspectRatio;
+    const size =
+      parameters.size ??
+      (legacy
+        ? legacyVideoSizes[`${parameters.resolution ?? "720P"}/${parameters.aspectRatio ?? "16:9"}`]
+        : spec.defaultSize);
+    if (!size || !spec.sizes.includes(size) || (parameters.size && legacy))
+      issue ??= "请重新选择输出尺寸。";
+    return { durations, durationSeconds, size, issue };
+  }
+  const resolutions = spec.resolutions ?? [spec.resolution];
+  const resolution = parameters.resolution ?? spec.resolution;
+  const followsFrame = hasFirstFrame && spec.format === "minimax-h3";
+  const aspectRatio = followsFrame
+    ? undefined
+    : (parameters.aspectRatio ?? spec.defaultAspectRatio);
+  if (parameters.size || !resolutions.includes(resolution)) issue ??= "请重新选择输出分辨率。";
+  if (aspectRatio && !spec.aspectRatios.includes(aspectRatio)) issue ??= "请重新选择输出画幅。";
+  return { durations, durationSeconds, resolutions, resolution, aspectRatio, issue };
+}
 
 /** 文本目录只声明文字输入，引用图片不会发给文本模型。 */
 export const canvasPromptModelSchema = canvasModelSnapshotSchema.extend({

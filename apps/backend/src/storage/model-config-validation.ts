@@ -1,9 +1,8 @@
 import type { z } from "zod";
 import {
   getModelProviderType,
-  getVideoModelEndpoint,
+  type ModelProviderModel,
   type ImageProvider,
-  type ModelEndpointType,
   type ModelProviderType,
   type VideoProvider,
 } from "@meerkat/protocol";
@@ -78,15 +77,12 @@ export function validateQuickModel(
 export function validateModelProviderCredentials(
   provider: {
     credential: { baseURL: string; apiKey?: string | undefined };
-    videoProvider?: VideoProvider | undefined;
+    type: ModelProviderType;
     models: Record<string, { endpointType: string }>;
   },
   context: z.RefinementCtx,
 ): void {
-  if (
-    provider.videoProvider &&
-    !hasValidVideoConnection(provider.videoProvider, provider.credential)
-  )
+  if (provider.type === "video" && !hasValidVideoConnection(provider.credential))
     context.addIssue({
       code: "custom",
       path: ["credential"],
@@ -106,7 +102,7 @@ export function validateModelProviderCredentials(
   }
 }
 
-/** 校验媒体服务商所属分类，并保证已保存的模型端点与供应商一致。 */
+/** 校验模型分类、视频内置规格及自定义参数所属的端点。 */
 export function validateModelProviderType(
   provider: {
     type: ModelProviderType;
@@ -114,7 +110,7 @@ export function validateModelProviderType(
     videoProvider?: VideoProvider | undefined;
     models: Record<
       string,
-      { endpointType: ModelEndpointType; modelId: string; videoProfileId?: string | undefined }
+      Pick<ModelProviderModel, "endpointType" | "modelId" | "videoProfileId" | "videoOptions">
     >;
   },
   context: z.RefinementCtx,
@@ -134,28 +130,24 @@ export function validateModelProviderType(
     context.addIssue({
       code: "custom",
       path: ["videoProvider"],
-      message: "仅视频类型提供商可以配置视频服务商。",
+      message: "仅视频类型可保留旧视频服务商。",
     });
   }
   for (const [id, model] of Object.entries(provider.models)) {
-    if (
-      getModelProviderType(model.endpointType) !== provider.type ||
-      (provider.type === "video" &&
-        model.endpointType !== getVideoModelEndpoint(provider.videoProvider))
-    ) {
+    if (getModelProviderType(model.endpointType) !== provider.type) {
       context.addIssue({
         code: "custom",
         path: ["models", id, "endpointType"],
         message: "模型端点与提供商的模型类型不匹配。",
       });
     } else if (
-      model.videoProfileId &&
-      !describeConfiguredVideoModel(provider.videoProvider, model)
+      (provider.type === "video" || model.videoProfileId || model.videoOptions) &&
+      !describeConfiguredVideoModel(model)
     ) {
       context.addIssue({
         code: "custom",
-        path: ["models", id, "videoProfileId"],
-        message: "视频模型规格与服务商不匹配。",
+        path: ["models", id, model.videoOptions ? "videoOptions" : "videoProfileId"],
+        message: "视频模型规格与端点不匹配。",
       });
     }
   }

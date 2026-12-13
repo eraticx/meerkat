@@ -12,6 +12,7 @@ import {
   modelEndpointTypeSchema,
   imageCapabilitiesSchema,
   imagePixelSizesSchema,
+  videoOptionsSchema,
   sessionCompactionSettingsSchema,
   DEFAULT_SESSION_COMPACTION_TRIGGER_PERCENT,
 } from "@meerkat/protocol";
@@ -42,6 +43,7 @@ const modelShape = {
   imageProfileId: z.string().trim().min(1).max(200).optional(),
   imageSizes: imagePixelSizesSchema.optional(),
   videoProfileId: z.string().trim().min(1).max(200).optional(),
+  videoOptions: videoOptionsSchema.optional(),
   enabled: z.boolean().default(true),
 };
 const configuredModelSchema = z

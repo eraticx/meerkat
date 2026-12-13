@@ -80,7 +80,6 @@ export const modelEndpointMessages = {
   },
   端点类型: { en: "Endpoint type", "zh-CN": "端点类型" },
   "OpenAI-compatible Images": { en: "OpenAI-compatible Images", "zh-CN": "OpenAI 兼容图片接口" },
-  "OpenAI-compatible Videos": { en: "OpenAI-compatible Videos", "zh-CN": "OpenAI 兼容视频接口" },
   "文生图 / 图生图": { en: "Text to image / Image to image", "zh-CN": "文生图 / 图生图" },
   "文生图 / 图生图 / 图片编辑": {
     en: "Text to image / Image to image / Image edit",
