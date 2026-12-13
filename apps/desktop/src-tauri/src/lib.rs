@@ -2,6 +2,7 @@ mod backend;
 mod backend_log;
 mod image_export;
 mod notification;
+mod terminal;
 #[cfg(desktop)]
 mod tray;
 mod updater;
@@ -75,11 +76,18 @@ pub fn run() {
     let builder = builder
         .manage(backend::BackendManager::default())
         .manage(updater::UpdateManager::default())
+        .manage(terminal::TerminalManager::default())
+        .on_page_load(terminal::page_load)
         .invoke_handler(tauri::generate_handler![
             backend::backend_connection,
             backend::backend_log_status,
             backend::restart_backend,
             notification::send_system_notification,
+            terminal::terminal_create,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_ack,
+            terminal::terminal_close,
             image_export::save_generated_image,
             video_export::save_generated_video,
             open_external_url,
@@ -100,7 +108,14 @@ pub fn run() {
         });
 
     #[cfg(desktop)]
-    let builder = builder.on_window_event(tray::handle_window_event);
+    let builder = builder.on_window_event(|window, event| {
+        tray::handle_window_event(window, event);
+        if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+            window
+                .state::<terminal::TerminalManager>()
+                .reset_page(false);
+        }
+    });
 
     let app = builder
         .build(tauri::generate_context!())
@@ -110,9 +125,40 @@ pub fn run() {
         if let tauri::RunEvent::Reopen { .. } = &_event {
             show_main_window(_app);
         }
-        #[cfg(not(any(debug_assertions, feature = "external-backend")))]
         if let tauri::RunEvent::ExitRequested { api, code, .. } = &_event {
-            backend::handle_exit_requested(_app, api, *code);
+            handle_exit_requested(_app, api, *code);
         }
     });
+}
+
+/// 统一协调终端与正式版 Sidecar 的退出。二次退出不再拦截，重启时同步限时收尾。
+fn handle_exit_requested(app: &tauri::AppHandle, api: &tauri::ExitRequestApi, code: Option<i32>) {
+    let terminals = app.state::<terminal::TerminalManager>().request_shutdown();
+    #[cfg(not(any(debug_assertions, feature = "external-backend")))]
+    let backend = app.state::<backend::BackendManager>().request_shutdown();
+    #[cfg(any(debug_assertions, feature = "external-backend"))]
+    let backend = false;
+    if !terminals && !backend {
+        return;
+    }
+    let app = app.clone();
+    let restart = code == Some(tauri::RESTART_EXIT_CODE);
+    let finish = move || {
+        if terminals {
+            app.state::<terminal::TerminalManager>().finish_shutdown();
+        }
+        #[cfg(not(any(debug_assertions, feature = "external-backend")))]
+        if backend {
+            app.state::<backend::BackendManager>().finish_shutdown();
+        }
+        if !restart {
+            app.exit(code.unwrap_or_default());
+        }
+    };
+    if restart {
+        finish();
+    } else {
+        api.prevent_exit();
+        std::thread::spawn(finish);
+    }
 }

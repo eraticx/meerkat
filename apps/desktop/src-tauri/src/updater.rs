@@ -447,6 +447,9 @@ fn build_updater(app: &AppHandle, tag: &str) -> Result<Updater, UpdateDownloadEr
         .timeout(UPDATE_DOWNLOAD_TIMEOUT)
         .on_before_exit(move || {
             // 保留 Tauri updater 默认退出清理，避免 Windows 安装前遗留插件或托盘状态。
+            let terminals = backend_app.state::<crate::terminal::TerminalManager>();
+            terminals.request_shutdown();
+            terminals.finish_shutdown();
             backend::shutdown_before_update(&backend_app);
             backend_app.cleanup_before_exit();
         })

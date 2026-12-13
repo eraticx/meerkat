@@ -2,6 +2,19 @@
 
 `apps/desktop` 通过 `@meerkat/local-client` 使用 Session API，不导入 Backend 或 Pi Node.js 包。
 
+## 本地交互式终端
+
+在桌面工作项目页点击标题栏的终端按钮，或按 Ctrl + 反引号，首次打开时新建一个 Shell。底部面板可拖动调高、最大化、恢复或收起。收起和切换标签会保留进程，关闭运行中的标签需要确认。输入 `exit` 后保留末屏和退出码。纯浏览器和视频项目没有终端入口。
+
+- `src/features/terminal/` 在应用内存中按项目 ID 和启动目录保存标签、选中状态和面板显隐。同一工作树下的聊天共享终端。切换项目、工作树、路由或隐藏到托盘时，已启动的终端继续运行。用户在 Shell 中改变目录不改变分组。项目之间仍共享本机文件、端口和计算资源。
+- 新建时通过 `getProjectContext` 确认项目主目录或选定工作树可用，切换工作位置会取消尚未提交的请求。`src-tauri/src/terminal/` 校验主文档来源、绝对目录和尺寸，为每个终端分配随机 ID。macOS 启动账户登录 Shell，Windows 优先使用系统目录下的 Windows PowerShell，缺失时使用系统 cmd.exe。启动程序和参数由原生端决定。
+- `terminal_create` 创建的有序 Channel 依次传递就绪、原始字节和退出状态。`terminal_write` 按序写入，每块最多 16 KiB。`terminal_resize` 同步可见区域的行列数。xterm.js 解析完输出后通过 `terminal_ack` 分批确认，原生端对每个终端最多保留 256 KiB、256 个未确认输出包。WebView 暂停消费时，持续输出的程序可能等待。
+- 全应用同时最多 32 个终端，启动和收尾期间占用名额。每个标签的回滚上限为 5,000 行。`terminal_close` 结束指定终端，macOS 清理前台作业组和 Shell 组，Windows 通过 Job Object 管理子进程。主动脱离终端的服务可能继续运行。
+- 删除项目或更换主目录会先确认关闭该项目下的活动终端，移除工作树按启动目录确认。批量清空归档时，在删除任何会话前统一确认受影响的终端。取消或关闭失败会阻止变更。项目删除成功后局部更新会话与项目列表。Backend 重启不回收 PTY。主文档重载或销毁、应用退出及安装更新会发起终端清理，重启不会恢复 Shell。
+- 手动命令有本机用户权限，可离开启动目录。多行粘贴需要确认。终端链接和剪贴板控制序列不会自动打开外部资源或操作系统剪贴板。Meerkat 不把输入输出写入会话、数据库、日志、Trace 或模型上下文。系统 Shell 自身的历史仍遵循用户配置。
+
+## 会话工作区
+
 Session store 保存：
 
 - Session 产品索引；
@@ -14,7 +27,7 @@ Session store 保存：
 - 当前 Extension UI dialog；
 - 独立加载的 Trace。
 
-页面沿 `leafId` 解析 Entry branch。持久化 Entry 到达后，以 Backend 的 SQLite 原生正文为准。Desktop 不创建自己的 Message ID、revision 或执行资源。页面仅消费 runtime-v1 持久协议。连接快照先续完固定草稿，再按 responseKey/contentIndex/UTF-16 偏移合并预览；重叠只补尾部，缺口重新同步，完整消息/作废后拒绝迟到预览。已落库事件即使无新增文本也推进游标，旧于快照的回放不覆盖当前控制状态。持久消息按 Entry 引用读取，迟到或非相邻正文补读不移动当前位置；活动叶子由服务端已提交尾部及 state 确认。停止操作使用明确 Run 身份。
+页面沿 `leafId` 解析 Entry branch。持久化 Entry 到达后，以 Backend 的 SQLite 原生正文为准。Desktop 不创建自己的 Message ID、revision 或 Agent 执行资源。页面仅消费 runtime-v1 持久协议。连接快照先续完固定草稿，再按 responseKey/contentIndex/UTF-16 偏移合并预览；重叠只补尾部，缺口重新同步，完整消息/作废后拒绝迟到预览。已落库事件即使无新增文本也推进游标，旧于快照的回放不覆盖当前控制状态。持久消息按 Entry 引用读取，迟到或非相邻正文补读不移动当前位置；活动叶子由服务端已提交尾部及 state 确认。停止操作使用明确 Run 身份。
 
 待发送列表位于输入框上方。每条消息右侧的删除按钮按会话和消息 ID 撤回，列表随实时 `queue` 帧更新。
 

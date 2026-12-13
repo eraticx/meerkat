@@ -4,7 +4,12 @@ import { deleteSession, updateSession } from "@meerkat/local-client";
 import type { Project, Session } from "@meerkat/protocol";
 
 import { useSessionStore } from "@/features/session/state/session-store";
-import { setProjectArchived, setProjectPinned } from "@/features/project/api/projects";
+import {
+  deleteProject,
+  setProjectArchived,
+  setProjectPinned,
+} from "@/features/project/api/projects";
+import { withTerminalGuard } from "@/features/terminal/terminal-workspace";
 import { chatWorkspaceErrorMessage } from "@/lib/api/chat-workspace-errors";
 import { useSessionListSorting } from "./use-session-list-sorting";
 
@@ -51,6 +56,33 @@ export function useSessionListActions({
       disconnect(sessionId);
       await deleteSession(sessionId);
       removeSession(sessionId);
+    } catch (cause) {
+      setError(chatWorkspaceErrorMessage(cause));
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  /** 删除成功后只断开并清除所属会话。其他项目的终端、草稿和导航状态继续保留。 */
+  const removeProject = async (id: string): Promise<void> => {
+    setIsMutating(true);
+    try {
+      await withTerminalGuard({ projectIds: [id] }, async () => {
+        await deleteProject(id);
+        const current = useSessionStore.getState();
+        const removed = current.sessions.filter((session) => session.projectId === id);
+        if (
+          current.selectedSessionId
+            ? removed.some((session) => session.sessionId === current.selectedSessionId)
+            : projectId === id
+        )
+          newSession();
+        for (const { sessionId } of removed) {
+          disconnect(sessionId);
+          removeSession(sessionId);
+        }
+        setProjects((items) => items.filter((project) => project.id !== id));
+      });
     } catch (cause) {
       setError(chatWorkspaceErrorMessage(cause));
     } finally {
@@ -154,6 +186,7 @@ export function useSessionListActions({
 
   return {
     remove,
+    removeProject,
     archiveSession,
     archiveProject,
     pinSession,

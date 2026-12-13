@@ -26,7 +26,8 @@ import { ResizeDivider } from "@/features/session/components/resize-divider";
 import { SessionSidebar } from "@/features/session/components/navigation/session-sidebar";
 import { Button } from "@/components/ui/button";
 import type { SessionWorkspace } from "@/features/session/hooks/use-session-workspace";
-import { deleteProject } from "@/features/project/api/projects";
+import { TerminalPanel } from "@/features/terminal/terminal-panel";
+import { useTerminalWorkspace } from "@/features/terminal/terminal-workspace";
 import { isLocalFileLinkTarget } from "@/lib/local-file-link";
 import { resolveProjectFileLink } from "@/features/project/lib/project-file-link";
 import { t } from "@/lib/i18n";
@@ -50,7 +51,6 @@ export function ChatPage({ workspace }: ChatPageProps) {
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
-  const [isDeletingProject, setIsDeletingProject] = useState(false);
   const layoutRef = useRef<HTMLDivElement>(null);
   const [layoutWidth, setLayoutWidth] = useState(800);
   const sidebarWidth = useUiStore((state) => state.sidebarWidth);
@@ -93,6 +93,14 @@ export function ChatPage({ workspace }: ChatPageProps) {
     },
   };
   const rightWorkspace = useRightWorkspace(rightContext);
+  // 会话所属项目与工作树同时取自当前会话，避免切换时短暂展示上一项目的终端。
+  const terminalProjectId = workspace.selectedSession
+    ? workspace.selectedSession.projectId
+    : workspace.projectId;
+  const terminal = useTerminalWorkspace(
+    workspace.projects.find((project) => project.id === terminalProjectId) ?? null,
+    workspace.worktreePath,
+  );
   const { navWidth, panelWidth, maxNavWidth, maxPanelWidth } = chatColumnWidths(
     layoutWidth,
     sidebarWidth,
@@ -117,26 +125,18 @@ export function ChatPage({ workspace }: ChatPageProps) {
   const handleCreateProject = () => setIsCreatingProject(true);
 
   const requestProjectDeletion = (projectId: string) => {
-    if (isDeletingProject) return;
+    if (workspace.isMutating) return;
     const project = workspace.projects.find(({ id }) => id === projectId);
     if (project) setProjectToDelete((current) => current ?? project);
   };
 
   /** 提交确认框中显示的项目 ID，并立即结束本次确认。 */
-  const confirmProjectDeletion = async () => {
-    if (!projectToDelete || isDeletingProject) return;
+  const confirmProjectDeletion = () => {
+    if (!projectToDelete || workspace.isMutating) return;
     const { id } = projectToDelete;
     setProjectToDelete(null);
-    setIsDeletingProject(true);
     workspace.setError(null);
-    try {
-      await deleteProject(id);
-      window.location.reload();
-    } catch (cause) {
-      workspace.setError(String(cause));
-    } finally {
-      setIsDeletingProject(false);
-    }
+    void workspace.removeProject(id);
   };
 
   /** Opens only local Markdown targets; validation failures also consume the browser navigation. */
@@ -192,8 +192,7 @@ export function ChatPage({ workspace }: ChatPageProps) {
             workspace.isLoading ||
             workspace.isMutating ||
             workspace.isSorting ||
-            creation.isSubmitting ||
-            isDeletingProject
+            creation.isSubmitting
           }
           onReorderProjects={(ids) => void workspace.sortProjects(ids)}
           onReorderSessions={(projectId, ids) => void workspace.sortSessions(projectId, ids)}
@@ -226,163 +225,172 @@ export function ChatPage({ workspace }: ChatPageProps) {
         onReset={() => useUiStore.getState().resetSidebarWidth()}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <SessionHeader
-          workspace={workspace}
-          rightWorkspaceVisible={rightWorkspace.visible}
-          traceActive={
-            rightWorkspace.visible &&
-            rightWorkspace.tabs.find((tab) => tab.id === rightWorkspace.activeId)?.request.kind ===
-              "trace"
-          }
-          onTraceOpen={() => rightWorkspace.openTab({ kind: "trace" })}
-          onRightWorkspaceToggle={rightWorkspace.toggle}
-        />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+            <SessionHeader
+              workspace={workspace}
+              terminalVisible={terminal?.group?.visible ?? false}
+              onTerminalToggle={terminal?.toggle}
+              rightWorkspaceVisible={rightWorkspace.visible}
+              traceActive={
+                rightWorkspace.visible &&
+                rightWorkspace.tabs.find((tab) => tab.id === rightWorkspace.activeId)?.request
+                  .kind === "trace"
+              }
+              onTraceOpen={() => rightWorkspace.openTab({ kind: "trace" })}
+              onRightWorkspaceToggle={rightWorkspace.toggle}
+            />
 
-        {workspace.error || lastExtensionError ? (
-          <div className="flex items-center gap-2 border-b border-destructive/20 bg-destructive/5 px-4 py-2 text-sm text-destructive">
-            <AlertCircle className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 break-words">
-              {workspace.error ?? lastExtensionError?.error}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="关闭"
-              aria-label="关闭"
-              onClick={() => {
-                workspace.setError(null);
-                if (workspace.selectedSessionId) {
-                  workspace.clearExtensionErrors(workspace.selectedSessionId);
-                }
+            {workspace.error || lastExtensionError ? (
+              <div className="flex items-center gap-2 border-b border-destructive/20 bg-destructive/5 px-4 py-2 text-sm text-destructive">
+                <AlertCircle className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 break-words">
+                  {workspace.error ?? lastExtensionError?.error}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="关闭"
+                  aria-label="关闭"
+                  onClick={() => {
+                    workspace.setError(null);
+                    if (workspace.selectedSessionId) {
+                      workspace.clearExtensionErrors(workspace.selectedSessionId);
+                    }
+                  }}
+                >
+                  <X />
+                </Button>
+              </div>
+            ) : null}
+
+            {view?.titleGenerationError ? (
+              <div className="flex items-center gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-300">
+                <TriangleAlert className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 break-words">{view.titleGenerationError}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="关闭"
+                  aria-label="关闭"
+                  onClick={() => {
+                    if (workspace.selectedSessionId) {
+                      void workspace.clearTitleError(workspace.selectedSessionId);
+                    }
+                  }}
+                >
+                  <X />
+                </Button>
+              </div>
+            ) : null}
+
+            {lastExtensionNotice ? (
+              <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm">
+                <AlertCircle className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 break-words">{lastExtensionNotice.message}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="关闭"
+                  aria-label="关闭通知"
+                  onClick={() => {
+                    if (workspace.selectedSessionId) {
+                      workspace.clearExtensionNotice(
+                        workspace.selectedSessionId,
+                        lastExtensionNotice.id,
+                      );
+                    }
+                  }}
+                >
+                  <X />
+                </Button>
+              </div>
+            ) : null}
+
+            <SessionMessages
+              key={workspace.conversationViewKey}
+              workspace={workspace}
+              creation={creation}
+              imageRequests={view?.imageRequests ?? []}
+              onPreviewImage={setPreviewImage}
+              plans={view?.plans ?? []}
+              currentPlanId={view?.currentPlanId ?? null}
+              planActionsDisabled={planActionsDisabled}
+              onOpenPlan={(planId) => {
+                if (workspace.selectedSessionId)
+                  rightWorkspace.openTab({
+                    kind: "plan",
+                    sessionId: workspace.selectedSessionId,
+                    planId,
+                  });
               }}
-            >
-              <X />
-            </Button>
-          </div>
-        ) : null}
-
-        {view?.titleGenerationError ? (
-          <div className="flex items-center gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-300">
-            <TriangleAlert className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 break-words">{view.titleGenerationError}</span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="关闭"
-              aria-label="关闭"
-              onClick={() => {
-                if (workspace.selectedSessionId) {
-                  void workspace.clearTitleError(workspace.selectedSessionId);
+              entries={view?.entries ?? []}
+              leafId={view?.leafId ?? null}
+              leadingContinuation={view?.leadingContinuation ?? null}
+              streamingMessage={view?.streamingMessage ?? null}
+              optimisticUserMessages={workspace.pendingUserMessages}
+              tools={view?.tools ?? {}}
+              isLoading={workspace.isLoadingSession || (workspace.isLoading && !view?.hasSnapshot)}
+              hasOlderHistory={Boolean(view?.historyCursor)}
+              isLoadingHistory={workspace.isLoadingHistory}
+              onLoadHistory={workspace.loadHistory}
+              isActive={view?.isActive ?? false}
+              isMutating={
+                workspace.isMutating || creation.isSubmitting || Boolean(creation.uncertain)
+              }
+              isContinuing={workspace.isContinuing}
+              onContinue={workspace.continueResponse}
+              onCopyResponse={workspace.copyResponse}
+              onAddQuote={workspace.addQuote}
+              onOpenFileChanges={openResponseReview}
+              onFileLinkClick={openFileLink}
+              editingEntryId={workspace.editingEntryId}
+              editDraft={workspace.editDraft}
+              editQuotes={workspace.editQuotes}
+              onStartEditing={workspace.startEditingMessage}
+              onEditDraftChange={workspace.setEditDraft}
+              onEditQuotesChange={workspace.setEditQuotes}
+              onCancelEditing={workspace.cancelEditingMessage}
+              onSubmitEditing={() => {
+                const state = view?.imageRequests.find(
+                  (request) => request.userEntryId === workspace.editingEntryId,
+                );
+                if (!state) {
+                  void workspace.submitEditedMessage();
+                  return;
                 }
+                const epoch = workspace.getNavigationEpoch();
+                void creation.replaceMessage(state, workspace.editDraft.trim()).then((accepted) => {
+                  if (accepted && workspace.getNavigationEpoch() === epoch)
+                    workspace.cancelEditingMessage();
+                });
               }}
-            >
-              <X />
-            </Button>
-          </div>
-        ) : null}
+            />
 
-        {lastExtensionNotice ? (
-          <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm">
-            <AlertCircle className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 break-words">{lastExtensionNotice.message}</span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="关闭"
-              aria-label="关闭通知"
-              onClick={() => {
-                if (workspace.selectedSessionId) {
-                  workspace.clearExtensionNotice(
-                    workspace.selectedSessionId,
-                    lastExtensionNotice.id,
-                  );
-                }
+            <SessionComposer workspace={workspace} creation={creation} />
+          </main>
+
+          {rightWorkspace.visible ? (
+            <ResizeDivider
+              label="调整右侧边栏宽度"
+              value={panelWidth}
+              min={MIN_PANEL_WIDTH}
+              max={maxPanelWidth}
+              onResize={(clientX) => {
+                const right = layoutRef.current?.getBoundingClientRect().right ?? layoutWidth;
+                setRightPanelWidth(Math.min(right - clientX, maxPanelWidth));
               }}
-            >
-              <X />
-            </Button>
-          </div>
-        ) : null}
-
-        <SessionMessages
-          key={workspace.conversationViewKey}
-          workspace={workspace}
-          creation={creation}
-          imageRequests={view?.imageRequests ?? []}
-          onPreviewImage={setPreviewImage}
-          plans={view?.plans ?? []}
-          currentPlanId={view?.currentPlanId ?? null}
-          planActionsDisabled={planActionsDisabled}
-          onOpenPlan={(planId) => {
-            if (workspace.selectedSessionId)
-              rightWorkspace.openTab({
-                kind: "plan",
-                sessionId: workspace.selectedSessionId,
-                planId,
-              });
-          }}
-          entries={view?.entries ?? []}
-          leafId={view?.leafId ?? null}
-          leadingContinuation={view?.leadingContinuation ?? null}
-          streamingMessage={view?.streamingMessage ?? null}
-          optimisticUserMessages={workspace.pendingUserMessages}
-          tools={view?.tools ?? {}}
-          isLoading={workspace.isLoadingSession || (workspace.isLoading && !view?.hasSnapshot)}
-          hasOlderHistory={Boolean(view?.historyCursor)}
-          isLoadingHistory={workspace.isLoadingHistory}
-          onLoadHistory={workspace.loadHistory}
-          isActive={view?.isActive ?? false}
-          isMutating={workspace.isMutating || creation.isSubmitting || Boolean(creation.uncertain)}
-          isContinuing={workspace.isContinuing}
-          onContinue={workspace.continueResponse}
-          onCopyResponse={workspace.copyResponse}
-          onAddQuote={workspace.addQuote}
-          onOpenFileChanges={openResponseReview}
-          onFileLinkClick={openFileLink}
-          editingEntryId={workspace.editingEntryId}
-          editDraft={workspace.editDraft}
-          editQuotes={workspace.editQuotes}
-          onStartEditing={workspace.startEditingMessage}
-          onEditDraftChange={workspace.setEditDraft}
-          onEditQuotesChange={workspace.setEditQuotes}
-          onCancelEditing={workspace.cancelEditingMessage}
-          onSubmitEditing={() => {
-            const state = view?.imageRequests.find(
-              (request) => request.userEntryId === workspace.editingEntryId,
-            );
-            if (!state) {
-              void workspace.submitEditedMessage();
-              return;
-            }
-            const epoch = workspace.getNavigationEpoch();
-            void creation.replaceMessage(state, workspace.editDraft.trim()).then((accepted) => {
-              if (accepted && workspace.getNavigationEpoch() === epoch)
-                workspace.cancelEditingMessage();
-            });
-          }}
-        />
-
-        <SessionComposer workspace={workspace} creation={creation} />
-      </main>
-
-      {rightWorkspace.visible ? (
-        <ResizeDivider
-          label="调整右侧边栏宽度"
-          value={panelWidth}
-          min={MIN_PANEL_WIDTH}
-          max={maxPanelWidth}
-          onResize={(clientX) => {
-            const right = layoutRef.current?.getBoundingClientRect().right ?? layoutWidth;
-            setRightPanelWidth(Math.min(right - clientX, maxPanelWidth));
-          }}
-          onCommit={() =>
-            useUiStore.getState().persistRightPanelWidth(useUiStore.getState().rightPanelWidth)
-          }
-          onReset={() => useUiStore.getState().resetRightPanelWidth()}
-        />
-      ) : null}
-      <RightWorkspace controller={rightWorkspace} context={rightContext} width={panelWidth} />
+              onCommit={() =>
+                useUiStore.getState().persistRightPanelWidth(useUiStore.getState().rightPanelWidth)
+              }
+              onReset={() => useUiStore.getState().resetRightPanelWidth()}
+            />
+          ) : null}
+          <RightWorkspace controller={rightWorkspace} context={rightContext} width={panelWidth} />
+        </div>
+        {terminal && <TerminalPanel workspace={terminal} />}
+      </div>
 
       <ImagePreviewDialog
         image={
@@ -409,7 +417,7 @@ export function ChatPage({ workspace }: ChatPageProps) {
       <DeleteProjectDialog
         project={projectToDelete}
         onCancel={() => setProjectToDelete(null)}
-        onConfirm={() => void confirmProjectDeletion()}
+        onConfirm={confirmProjectDeletion}
       />
 
       {editingProject ? (

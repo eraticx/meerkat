@@ -21,7 +21,9 @@ external-backend = []
 tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
+dunce = "1.0.5"
 open = "5.4.0"
+portable-pty = "0.9.0"
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 semver = "1"
@@ -35,3 +37,9 @@ tauri-plugin-single-instance = "2.5.5"
 # Local copy adds bounded-memory file downloads and installation.
 tauri-plugin-updater = { version = "=2.14.1", path = "vendor/tauri-plugin-updater" }
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_SystemInformation"] }

@@ -6,6 +6,7 @@ import { PROJECT_NAME_MAX_LENGTH, projectNameLength, type Project } from "@meerk
 import { Button } from "@/components/ui/button";
 import { chatWorkspaceErrorMessage } from "@/lib/api/chat-workspace-errors";
 import { updateProject } from "@/features/project/api/projects";
+import { withTerminalGuard } from "@/features/terminal/terminal-workspace";
 import { useTranslation } from "@/lib/i18n";
 import { ProjectDirectoryPicker } from "./project-directory-picker";
 
@@ -93,13 +94,18 @@ export function EditProjectDialog({
     setBusy(true);
     setError(null);
     try {
-      const updated = await updateProject(project.id, {
-        ...(nameChanged ? { name: trimmedName } : {}),
-        ...(directoriesChanged
-          ? { rootPath: selected[0] ?? "", additionalRootPaths: selected.slice(1) }
-          : {}),
-      });
-      if (live.current) onUpdated(updated);
+      const save = () =>
+        updateProject(project.id, {
+          ...(nameChanged ? { name: trimmedName } : {}),
+          ...(directoriesChanged
+            ? { rootPath: selected[0] ?? "", additionalRootPaths: selected.slice(1) }
+            : {}),
+        });
+      const updated =
+        directoriesChanged && selected[0] !== project.rootPath
+          ? await withTerminalGuard({ projectIds: [project.id] }, save)
+          : await save();
+      if (updated && live.current) onUpdated(updated);
     } catch (cause) {
       if (live.current) setError(chatWorkspaceErrorMessage(cause));
     } finally {

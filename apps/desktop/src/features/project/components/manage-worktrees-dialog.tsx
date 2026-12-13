@@ -5,6 +5,7 @@ import type { GitWorktree, WorktreeRemovalPreview } from "@meerkat/protocol";
 import { Button } from "@/components/ui/button";
 import { previewWorktreeRemoval, removeProjectWorktree } from "@/features/project/api/worktrees";
 import { chatWorkspaceErrorMessage } from "@/lib/api/chat-workspace-errors";
+import { withTerminalGuard } from "@/features/terminal/terminal-workspace";
 
 interface ManageWorktreesDialogProps {
   readonly projectId: string;
@@ -65,12 +66,14 @@ export function ManageWorktreesDialog({
     setBusy(true);
     setError(null);
     try {
-      await removeProjectWorktree(projectId, {
-        path: preview.worktree.path,
-        revision: preview.revision,
-        confirmIgnoredFiles: confirmed,
-      });
-      if (!live.current) return;
+      const result = await withTerminalGuard({ directory: preview.worktree.path }, () =>
+        removeProjectWorktree(projectId, {
+          path: preview.worktree.path,
+          revision: preview.revision,
+          confirmIgnoredFiles: confirmed,
+        }),
+      );
+      if (result === null || !live.current) return;
       await onRemoved(preview.worktree.path);
       setPath(null);
       await refresh();

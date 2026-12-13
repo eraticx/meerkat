@@ -16,6 +16,7 @@ import {
 import { listProjects, deleteProject, setProjectArchived } from "@/features/project/api/projects";
 import { DeleteProjectDialog } from "@/features/project/components/delete-project-dialog";
 import { SettingsSidebar } from "@/features/settings/components/settings-sidebar";
+import { withTerminalGuard } from "@/features/terminal/terminal-workspace";
 import { formatDate, t, useLocaleStore } from "@/lib/i18n";
 
 const usesMacOsTitleBarOverlay = navigator.userAgent.includes("Macintosh");
@@ -115,20 +116,17 @@ export function ArchivedSettingsPage() {
         await deleteSession(deletion.session.sessionId);
         return;
       }
-      if (deletion.kind === "project") {
-        const projectId = deletion.project.id;
-        for (const session of sessions.filter((item) => item.projectId === projectId)) {
-          await deleteSession(session.sessionId);
-        }
-        await deleteProject(projectId);
-        return;
-      }
-      for (const session of archivedSessions) {
-        await deleteSession(session.sessionId);
-      }
-      for (const project of archivedProjects) {
-        await deleteProject(project.id);
-      }
+      // 在首条会话删除前一次确认整个范围，取消时不留下部分已删除的归档。
+      const projectIds =
+        deletion.kind === "project" ? [deletion.project.id] : [...archivedProjectIds];
+      const removedSessions =
+        deletion.kind === "project"
+          ? sessions.filter((session) => session.projectId === deletion.project.id)
+          : archivedSessions;
+      await withTerminalGuard({ projectIds }, async () => {
+        for (const session of removedSessions) await deleteSession(session.sessionId);
+        for (const id of projectIds) await deleteProject(id);
+      });
     });
   };
 
