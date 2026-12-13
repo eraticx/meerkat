@@ -233,7 +233,7 @@ impl BackendManager {
         }
     }
 
-    fn request_shutdown(&self) -> bool {
+    pub(crate) fn request_shutdown(&self) -> bool {
         let mut state = self.state.lock().expect("Backend state poisoned");
         if state.shutdown_started || state.child.is_none() {
             return false;
@@ -245,7 +245,7 @@ impl BackendManager {
         true
     }
 
-    fn finish_shutdown(&self) {
+    pub(crate) fn finish_shutdown(&self) {
         let deadline = Instant::now() + BACKEND_STOP_TIMEOUT;
         let mut state = self.state.lock().expect("Backend state poisoned");
         while !state.terminated {
@@ -511,27 +511,4 @@ pub(crate) fn shutdown_before_update(app: &AppHandle) {
     }
     #[cfg(any(debug_assertions, feature = "external-backend"))]
     let _ = app;
-}
-
-#[cfg(not(any(debug_assertions, feature = "external-backend")))]
-pub(crate) fn handle_exit_requested(
-    app: &AppHandle,
-    api: &tauri::ExitRequestApi,
-    exit_code: Option<i32>,
-) {
-    let manager = app.state::<BackendManager>();
-    if !manager.request_shutdown() {
-        return;
-    }
-    if exit_code == Some(tauri::RESTART_EXIT_CODE) {
-        manager.finish_shutdown();
-        return;
-    }
-
-    api.prevent_exit();
-    let app = app.clone();
-    std::thread::spawn(move || {
-        app.state::<BackendManager>().finish_shutdown();
-        app.exit(exit_code.unwrap_or_default());
-    });
 }

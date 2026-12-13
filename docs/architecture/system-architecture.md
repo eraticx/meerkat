@@ -3,6 +3,8 @@
 ```mermaid
 flowchart LR
   Desktop --> LocalClient
+  Desktop -->|本地终端 IPC| TerminalManager[Tauri TerminalManager]
+  TerminalManager --> PTY[本机 PTY / ConPTY]
   CLI --> LocalClient
   LocalClient --> Protocol
   LocalClient -->|HTTP/SSE| Backend
@@ -30,6 +32,7 @@ flowchart LR
 | 图片字节                                    | 会话附件目录，上传暂存区 |
 | attachment 元数据与会话归属                 | 业务 SQLite              |
 | 已结束 OTel Span、观察摘要和关联            | 独立 telemetry.sqlite3   |
+| 用户终端进程、终端标签和滚动记录            | Tauri 和主 WebView 内存  |
 
 ## SessionHost
 
@@ -49,7 +52,8 @@ HTTP 开放前通过活动 Run、未完成调用及 pending 审批索引核对�
 
 ## 安全
 
-- Backend 是凭证、文件系统、SQLite 和 Pi Session 的唯一组合根。
+- Backend 是 Agent 凭证、工作区文件操作、SQLite 和 Pi Session 的唯一组合根。
+- [桌面本地终端](modules/desktop.md#本地交互式终端)由 Tauri 托管。主 WebView 通过 Local Client 确认项目上下文，随后通过专用 IPC 与 PTY 通信。Agent 无终端读写接口，手动命令独立于工具审批、会话撤销及 Trace。
 - 工具在 Pi 参数校验后经过 Meerkat 权限 Hook。
 - Trace payload 必须 JSON-safe、限长并过滤敏感数据。
 - Session 内容只通过 Pi 公共 API 追加或导航；完整捕获后由统一 SQLite 事务提交，不依赖 Pi 私有持久化入口。

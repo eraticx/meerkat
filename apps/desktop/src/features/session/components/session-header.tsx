@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, PanelRight } from "lucide-react";
+import { Activity, PanelRight, SquareTerminal } from "lucide-react";
 import type { SessionWorkspace } from "@/features/session/hooks/use-session-workspace";
 import { ContextUsagePopover } from "@/features/session/components/composer/context-usage-popover";
 import { t, useTranslation } from "@/lib/i18n";
@@ -10,12 +10,16 @@ export function SessionHeader({
   workspace,
   rightWorkspaceVisible,
   traceActive,
+  terminalVisible,
+  onTerminalToggle,
   onTraceOpen,
   onRightWorkspaceToggle,
 }: {
   readonly workspace: SessionWorkspace;
   readonly rightWorkspaceVisible: boolean;
   readonly traceActive: boolean;
+  readonly terminalVisible: boolean;
+  readonly onTerminalToggle: (() => void) | undefined;
   readonly onTraceOpen: () => void;
   readonly onRightWorkspaceToggle: () => void;
 }) {
@@ -105,6 +109,18 @@ export function SessionHeader({
         >
           <Activity className="size-4" />
         </button>
+        {onTerminalToggle && (
+          <button
+            type="button"
+            title={`${t(terminalVisible ? "收起终端" : "打开终端")} (Ctrl + \`)`}
+            aria-label={t(terminalVisible ? "收起终端" : "打开终端")}
+            aria-pressed={terminalVisible}
+            onClick={onTerminalToggle}
+            className="flex size-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+          >
+            <SquareTerminal className="size-4" />
+          </button>
+        )}
         <button
           type="button"
           id="right-workspace-toggle"

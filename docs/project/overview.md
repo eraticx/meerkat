@@ -11,14 +11,15 @@ Meerkat 是本地优先的桌面 Coding Agent。Backend 使用 Pi SDK 管理 Age
 - 模型文本立即预览并固定每 1 秒合并落库；工具 partial、消息队列和交互等待对象仅在当前进程持有。
 - 重启从完整 Pi Entry 恢复上下文，已提交增量仅供界面 partial；持久人工决定不恢复旧执行许可，工具不自动重放。
 - Trace 使用 `sessionId`、`traceId` 和 `spanId`，不参与模型上下文或 Session 恢复。
+- [桌面交互式终端](../architecture/modules/desktop.md#本地交互式终端)由用户操作，以本机用户权限运行。终端按工作项目和启动目录分组，同一工作树下切换聊天可继续使用。终端内容不进入 AI 会话。
 
 ## 应用
 
-| 模块           | 职责                                                          |
-| -------------- | ------------------------------------------------------------- |
-| `apps/backend` | Pi SessionHost、控制面存储、HTTP/SSE、附件和 Trace            |
-| `apps/desktop` | Session 列表、Pi Entry/Event 渲染、Extension UI 和 Trace 侧栏 |
-| `apps/cli`     | 通过 Local Client 管理和观察 Session                          |
+| 模块           | 职责                                                              |
+| -------------- | ----------------------------------------------------------------- |
+| `apps/backend` | Pi SessionHost、控制面存储、HTTP/SSE、附件和 Trace                |
+| `apps/desktop` | Session 列表、Pi Entry/Event 渲染、Extension UI、Trace 和本地终端 |
+| `apps/cli`     | 通过 Local Client 管理和观察 Session                              |
 
 ## 包
 

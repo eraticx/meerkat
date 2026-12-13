@@ -7,6 +7,7 @@ import { planningMessages } from "./i18n-planning";
 import { taskMessages } from "./i18n-tasks";
 import { projectMessages } from "./i18n-projects";
 import { rightWorkspaceMessages } from "./i18n-right-workspace";
+import { terminalMessages } from "./i18n-terminal";
 import { questionnaireMessages } from "./i18n-questionnaire";
 import { modelThinkingMessages } from "./i18n-model-thinking";
 import { modelEndpointMessages } from "./i18n-model-endpoints";
@@ -420,6 +421,7 @@ const allMessages = {
   ...taskMessages,
   ...projectMessages,
   ...rightWorkspaceMessages,
+  ...terminalMessages,
   ...questionnaireMessages,
   ...defaultModelMessages,
   ...sessionCompactionMessages,
