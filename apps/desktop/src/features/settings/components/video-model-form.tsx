@@ -1,10 +1,6 @@
-import { useState } from "react";
 import {
-  defaultVideoOptions,
-  videoModelAspectRatioSchema,
   videoOperationSchema,
   videoPixelSizeSchema,
-  videoResolutionSchema,
   type VideoModelPreset,
   type VideoOptions,
 } from "@meerkat/protocol";
@@ -15,7 +11,7 @@ const selectClassName =
   "h-9 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-60";
 const seconds = Array.from({ length: 30 }, (_, index) => index + 1);
 
-/** 仅编辑 /videos 的模型能力。切换格式时保留本次表单中另一套输出选项。 */
+/** 编辑 OpenAI Videos 的操作、时长和固定像素尺寸。 */
 export function VideoOptionsFields({
   options,
   disabled,
@@ -25,31 +21,9 @@ export function VideoOptionsFields({
   readonly disabled: boolean;
   readonly onChange: (options: VideoOptions) => void;
 }) {
-  const [alternate, setAlternate] = useState<VideoOptions>();
   return (
     <fieldset className="space-y-4 text-sm" disabled={disabled}>
-      <label className="grid gap-1.5">
-        <span>{t("参数格式")}</span>
-        <select
-          className={selectClassName}
-          value={options.format}
-          onChange={(event) => {
-            const format =
-              event.target.value === "seconds-size" ? "seconds-size" : "duration-resolution";
-            const next = alternate?.format === format ? alternate : defaultVideoOptions(format);
-            setAlternate(options);
-            onChange({ ...next, operations: options.operations });
-          }}
-        >
-          <option value="seconds-size">{t("标准尺寸（seconds + size）")}</option>
-          <option value="duration-resolution">
-            {t("分辨率与画幅（duration + resolution + aspect_ratio）")}
-          </option>
-        </select>
-        <span className="text-xs leading-5 text-muted-foreground">
-          {t("两种格式均使用 /videos。请按上游文档选择参数和可用选项。")}
-        </span>
-      </label>
+      <p className="text-xs text-muted-foreground">{t("标准尺寸（seconds + size）")}</p>
       <fieldset className="space-y-1.5">
         <legend>{t("模型能力")}</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -86,41 +60,16 @@ export function VideoOptionsFields({
           onChange({ ...options, durations, defaultDuration })
         }
       />
-      {options.format === "seconds-size" ? (
-        <>
-          <VideoChoices
-            label={t("输出尺寸")}
-            values={videoPixelSizeSchema.options}
-            selected={options.sizes}
-            initial={options.defaultSize}
-            onChange={(sizes, defaultSize) => onChange({ ...options, sizes, defaultSize })}
-          />
-          {options.operations.includes("first-frame-to-video") ? (
-            <p className="text-xs text-muted-foreground">{t("首帧会自动适配所选输出尺寸。")}</p>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <VideoChoices
-            label={t("分辨率")}
-            values={videoResolutionSchema.options}
-            selected={options.resolutions}
-            initial={options.resolution}
-            onChange={(resolutions, resolution) =>
-              onChange({ ...options, resolutions, resolution })
-            }
-          />
-          <VideoChoices
-            label={t("画幅")}
-            values={videoModelAspectRatioSchema.options}
-            selected={options.aspectRatios}
-            initial={options.defaultAspectRatio}
-            onChange={(aspectRatios, defaultAspectRatio) =>
-              onChange({ ...options, aspectRatios, defaultAspectRatio })
-            }
-          />
-        </>
-      )}
+      <VideoChoices
+        label={t("输出尺寸")}
+        values={videoPixelSizeSchema.options}
+        selected={options.sizes}
+        initial={options.defaultSize}
+        onChange={(sizes, defaultSize) => onChange({ ...options, sizes, defaultSize })}
+      />
+      {options.operations.includes("first-frame-to-video") ? (
+        <p className="text-xs text-muted-foreground">{t("首帧会自动适配所选输出尺寸。")}</p>
+      ) : null}
     </fieldset>
   );
 }

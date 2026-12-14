@@ -13,14 +13,9 @@
 
 ## OpenAI Videos 兼容协议
 
-按上游的创建接口文档选择 `videoOptions.format`。两种格式共用创建、查询和下载路径。文生视频使用 `application/json`，每次仅提交所选格式对应的字段。
+OpenAI Videos 仅使用 `seconds-size` 格式，文生视频与首帧均发送 `application/json`，包含 `model`、`prompt`、字符串秒数 `seconds` 和像素宽高 `size`。默认 4 秒、`1280x720`，初始时长选项为 4、8、12 秒。
 
-| 参数格式                           | 时长选项与默认值              | 画布输出选项                                          |
-| ---------------------------------- | ----------------------------- | ----------------------------------------------------- |
-| 标准尺寸 `seconds-size`            | 初始为 4、8、12 秒，默认 4 秒 | 固定 `size`，默认 `1280x720`                          |
-| 分辨率与画幅 `duration-resolution` | 表单初始为 4–15 秒，默认 5 秒 | `resolution` 与 `aspect_ratio`，默认 `720p` 和 `16:9` |
-
-标准尺寸格式发送字符串秒数与像素宽高。初始可选 `1280x720`、`720x1280`、`1792x1024` 和 `1024x1792`。模型支持时还可在设置中选用 `1920x1080`、`1080x1920` 或 `1024x1024`。画布直接取配置的尺寸，不按短边推算像素。
+初始尺寸为 `1280x720`、`720x1280`、`1792x1024` 和 `1024x1792`。模型支持时还可在设置中选用 `1344x768`、`768x1344`、`1920x1080`、`1080x1920` 或 `1024x1024`。768P 横竖预设参考 [MiniMax H3 原生画布](https://platform.minimax.io/docs/guides/local-deploy-h3)，具体尺寸是否可用取决于上游接口。画布直接取配置的尺寸，不按短边推算像素。
 
 ```json
 {
@@ -31,19 +26,7 @@
 }
 ```
 
-分辨率与画幅格式发送整数秒数、转为小写的档位与明确的宽高比。设置可选 `480P`、`720P`、`768P`、`1080P` 和 `2K`，初始启用前四档。画幅可选 `16:9`、`9:16`、`4:3`、`3:4`、`1:1` 和 `21:9`。可在模型设置中限制选项并修改默认值。
-
-```json
-{
-  "model": "gateway/video-relay",
-  "prompt": "清晨的海面，镜头缓慢向前",
-  "duration": 5,
-  "resolution": "720p",
-  "aspect_ratio": "16:9"
-}
-```
-
-有首帧时使用 `multipart/form-data`，沿用当前格式的字段名，普通字段均为文本，`input_reference` 为单个 PNG 文件。标准尺寸模式在提交前将首帧等比缩放到所选 `size`，画幅不同时居中裁切。尺寸已经匹配时直接使用原 PNG。适配后的 PNG 仅用于本次创建请求。分辨率与画幅格式保留所选档位和比例。两种格式接收的首帧原图上限均为 24 MiB，宽高各 256–5760 像素，宽高比 0.4–2.5。具体服务可有更严格的文件或模型限制。
+首帧请求同样使用 `application/json`，在上述四个字段外附带 `input_reference`，值为 `data:image/png;base64,...` 格式的 PNG Data URL。Backend 提交前按目标画幅居中裁切并等比缩放到所选 `size`。尺寸已经匹配时直接使用原 PNG；适配后的图片仅用于本次请求，不覆盖原素材。适配器再次核对宽高，尺寸不一致时拒绝发送。首帧原图上限为 24 MiB，宽高各 256–5760 像素，宽高比 0.4–2.5。具体服务可有更严格的文件或模型限制。
 
 创建回执必须包含可用的 `id`，并保存为私有续查标识。查询返回的 `id` 必须与请求一致。状态按常见取值归一化：排队为 `queued`、`pending`、`submitted`、`waiting`；生成为 `in_progress`、`processing`、`running`、`generating`；成功为 `completed`、`succeeded`、`success`、`done`；失败为 `failed`、`error`、`cancelled`、`canceled`、`expired`、`rejected`。其他取值视为回执无效。`progress` 为 0–100 的数值时显示进度。
 
@@ -72,9 +55,12 @@ Backend 使用 Bearer 鉴权发送 `application/json` 请求，将配置的 `mod
 ## 执行恢复与结果发布
 
 - 每个 `executionId` 最多发送一次创建请求。重复提交相同身份返回原记录。请求发出前可取消。创建阶段收到非 `408` 的 `4xx` 拒绝，或上游在响应中明确返回已知的业务错误码时，直接记为失败并释放执行槽。其余创建响应无法确认时，执行进入 `unknown`，执行详情显示已知原因，结束观察可释放项目执行槽。
-- 创建失败日志记录执行 ID、协议、创建或回执保存阶段及错误码。传输失败时，`networkPhase=request` 表示未取得可读的 HTTP 响应，`networkPhase=response-body` 表示已收到响应但正文读取中断。已知的 HTTP 状态和底层错误码分别记为 `httpStatus` 和 `transportCode`。创建回执解析失败或上游返回 JSON 业务错误时，记录安全的 `responseReason`（如 `provider_error`、`non_json_content_type`、`invalid_json`、`missing_id`、`missing_task_id`、`invalid_id`、`invalid_task_id`）、受限结构化错误码 `providerErrorCode`（如 `base_resp.status_code` 或 `error.type`/`error.code`）、`contentType` 及缺少任务标识时的安全顶层键名 `responseKeys`，不记录原始响应正文或凭证。
+- 视频创建失败或结果未知时，执行历史在原提示后附上 JSON 响应中非空的 `error.message` 原文，不做脱敏。合并后的消息最多保留 300 个 UTF-16 码元，超长时以省略号结尾。该字段不参与任务状态判定，也不写入日志或 Trace。
+- 创建失败日志记录执行 ID、协议、创建或回执保存阶段及错误码。`requestKind`、`durationSeconds`、`hasFirstFrame` 分别记录请求编码、提交秒数和是否携带首帧；采用固定像素尺寸时还记录 `size`。传输失败时，`networkPhase=request` 表示未取得可读的 HTTP 响应，`networkPhase=response-body` 表示已收到响应但正文读取中断。已知的 HTTP 状态和底层错误码分别记为 `httpStatus` 和 `transportCode`。创建回执解析失败或上游返回 JSON 业务错误时，记录安全的 `responseReason`（如 `provider_error`、`non_json_content_type`、`invalid_json`、`missing_id`、`missing_task_id`、`invalid_id`、`invalid_task_id`）、受限结构化错误码 `providerErrorCode`（如 `base_resp.status_code` 或 `error.type`/`error.code`）、`contentType` 及缺少任务标识时的安全顶层键名 `responseKeys`，不记录原始响应正文或凭证。
 - Backend 查询任务的常规间隔为 10 秒，以首次提交时间起算观察窗口 30 分钟。查询和下载各自针对暂时性错误限次退避，并遵守 `Retry-After`。查询无法确认结果时保留 `unknown`。已确认上游完成后的下载错误记为结果下载失败。
 - Backend 重启后核对原模型配置与连接指纹。指纹绑定端点、凭证和接口模型 ID，中转模型也绑定原内置规格。核对成功后在原窗口内继续查询已知任务。未发送的执行在启动时取消。已存在的待发布结果优先核对本地 MP4，必要时从原任务重新下载，沿用已分配的结果和素材 ID。
 - MiniMax 下载使用无凭证 HTTPS 请求，限定为配置的 API 同源地址或官方结果域（`video-product.cdn.minimax.io`、`cdn.hailuoai.com`、`filecdn.minimax.chat`）。MP4 下载上限为 128 MiB。Backend 校验容器并原子写入项目素材，成功发布后才更新节点当前视频。画布通过本地素材接口播放及下载 MP4。
+
+执行历史和已发布结果展示调用时保存的模型名称和端点标识。重启后先核对本地待发布文件。原连接无法匹配且生成为未确认状态时，执行记为 `unknown`，用户可结束观察并释放执行槽。
 
 画布草稿保存首帧引用和生成参数。执行响应提供本地执行 ID、模型快照和公开进度。凭证、首帧图片字节及供应商结果 URL 仅用于对应请求，私有任务回执用于 Backend 续查。[执行表与结果表](../database-schema.md#workflow_node_execution)

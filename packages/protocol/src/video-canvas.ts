@@ -247,10 +247,12 @@ export type CanvasVideoModel = z.infer<typeof canvasVideoModelSchema>;
 
 type VideoParameters = CanvasVideoGeneration["actions"]["generate-video"]["parameters"];
 
-/** 旧草稿只恢复有确切像素预设的画幅和档位，其他组合要求用户重新选择。 */
-const legacyVideoSizes: Readonly<Record<string, VideoPixelSize>> = {
+/** 旧模型配置和草稿共用的尺寸预设。768P 采用 H3 原生画布，不按比例推算宽高。 */
+export const legacyVideoSizes: Readonly<Partial<Record<string, VideoPixelSize>>> = {
   "720P/16:9": "1280x720",
   "720P/9:16": "720x1280",
+  "768P/16:9": "1344x768",
+  "768P/9:16": "768x1344",
   "1080P/16:9": "1920x1080",
   "1080P/9:16": "1080x1920",
 };
@@ -298,8 +300,7 @@ export function resolveCanvasVideoParameters(
   }
   const resolutions = spec.resolutions ?? [spec.resolution];
   const resolution = parameters.resolution ?? spec.resolution;
-  const followsFrame = hasFirstFrame && spec.format === "minimax-h3";
-  const aspectRatio = followsFrame
+  const aspectRatio = hasFirstFrame
     ? undefined
     : (parameters.aspectRatio ?? spec.defaultAspectRatio);
   if (parameters.size || !resolutions.includes(resolution)) issue ??= "请重新选择输出分辨率。";

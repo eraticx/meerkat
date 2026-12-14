@@ -323,6 +323,17 @@ export const listModelProvidersResponseSchema = z
 
 export type ListModelProvidersResponse = z.infer<typeof listModelProvidersResponseSchema>;
 
+/** 管理页用于识别和删除无法加载的配置，删除 ID 由本次 Backend 启动分配。 */
+export const unavailableModelProviderSchema = z
+  .object({ id: compactUuidSchema, name: modelProviderSchema.shape.name.nullable() })
+  .strict();
+export type UnavailableModelProvider = z.infer<typeof unavailableModelProviderSchema>;
+
+/** 返回无法加载的提供商摘要。 */
+export const listUnavailableModelProvidersResponseSchema = z
+  .object({ providers: z.array(unavailableModelProviderSchema) })
+  .strict();
+
 export const getModelProviderResponseSchema = z
   .object({ provider: modelProviderDetailSchema })
   .strict();

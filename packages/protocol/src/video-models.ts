@@ -16,6 +16,8 @@ export const videoResolutionSchema = z.enum(["480P", "720P", "768P", "1080P", "2
 export const videoPixelSizeSchema = z.enum([
   "1280x720",
   "720x1280",
+  "1344x768",
+  "768x1344",
   "1792x1024",
   "1024x1792",
   "1920x1080",
@@ -36,15 +38,13 @@ function uniqueChoices<T extends z.ZodType>(item: T, limit: number) {
 }
 
 const seconds = z.int().min(1).max(30);
-const videoChoices = {
-  operations: uniqueChoices(videoOperationSchema, videoOperationSchema.options.length),
-  durations: uniqueChoices(seconds, 30),
-  defaultDuration: seconds,
-};
-const sizeOptions = z
+/** OpenAI Videos 固定使用秒数和像素尺寸；默认项必须属于模型声明的可选值。 */
+export const videoOptionsSchema = z
   .object({
-    ...videoChoices,
     format: z.literal("seconds-size"),
+    operations: uniqueChoices(videoOperationSchema, videoOperationSchema.options.length),
+    durations: uniqueChoices(seconds, 30),
+    defaultDuration: seconds,
     sizes: uniqueChoices(videoPixelSizeSchema, videoPixelSizeSchema.options.length),
     defaultSize: videoPixelSizeSchema,
   })
@@ -52,60 +52,23 @@ const sizeOptions = z
   .refine((value) => value.sizes.includes(value.defaultSize), {
     path: ["defaultSize"],
     message: "默认尺寸须在可用尺寸中。",
-  });
-const resolutionOptions = z
-  .object({
-    ...videoChoices,
-    format: z.literal("duration-resolution"),
-    resolutions: uniqueChoices(videoResolutionSchema, videoResolutionSchema.options.length),
-    resolution: videoResolutionSchema,
-    aspectRatios: uniqueChoices(
-      videoModelAspectRatioSchema,
-      videoModelAspectRatioSchema.options.length,
-    ),
-    defaultAspectRatio: videoModelAspectRatioSchema,
   })
-  .strict()
-  .refine((value) => value.resolutions.includes(value.resolution), {
-    path: ["resolution"],
-    message: "默认分辨率须在可用分辨率中。",
-  })
-  .refine((value) => value.aspectRatios.includes(value.defaultAspectRatio), {
-    path: ["defaultAspectRatio"],
-    message: "默认画幅须在可用画幅中。",
-  });
-
-/** /videos 模型声明可用操作、离散时长及互斥的输出参数。 */
-export const videoOptionsSchema = z
-  .discriminatedUnion("format", [sizeOptions, resolutionOptions])
   .refine((value) => value.durations.includes(value.defaultDuration), {
     path: ["defaultDuration"],
     message: "默认时长须在可用时长中。",
   });
 export type VideoOptions = z.infer<typeof videoOptionsSchema>;
 
-/** 按提交格式创建独立的表单初值。未设置参数的旧 /videos 模型沿用标准格式。 */
-export function defaultVideoOptions(format: VideoOptions["format"] = "seconds-size"): VideoOptions {
-  const operations = [...videoOperationSchema.options];
-  return format === "seconds-size"
-    ? {
-        format,
-        operations,
-        durations: [4, 8, 12],
-        defaultDuration: 4,
-        sizes: ["1280x720", "720x1280", "1792x1024", "1024x1792"],
-        defaultSize: "1280x720",
-      }
-    : {
-        format,
-        operations,
-        durations: Array.from({ length: 12 }, (_, index) => index + 4),
-        defaultDuration: 5,
-        aspectRatios: [...videoModelAspectRatioSchema.options],
-        defaultAspectRatio: "16:9",
-        resolutions: ["480P", "720P", "768P", "1080P"],
-        resolution: "720P",
-      };
+/** 为新建及未指定参数的 /videos 模型返回独立的标准选项。 */
+export function defaultVideoOptions(): VideoOptions {
+  return {
+    format: "seconds-size",
+    operations: [...videoOperationSchema.options],
+    durations: [4, 8, 12],
+    defaultDuration: 4,
+    sizes: ["1280x720", "720x1280", "1792x1024", "1024x1792"],
+    defaultSize: "1280x720",
+  };
 }
 
 /** 适配器提供的只读规格，供模型设置和画布目录共用。 */
@@ -146,13 +109,8 @@ const { modelId, name, firstFrame, maxPromptCharacters } = videoModelPresetSchem
 const videoIdentity = { modelId, name, firstFrame, maxPromptCharacters };
 
 /** 画布展示已解析的模型规格，原生协议保留内置连续时长范围。 */
-export const canvasVideoSpecificationSchema = z
-  .discriminatedUnion("format", [
-    sizeOptions.safeExtend(videoIdentity),
-    resolutionOptions.safeExtend(videoIdentity),
-    videoModelPresetSchema.extend({ format: z.literal("minimax-h3") }),
-  ])
-  .refine(
-    (value) => value.format === "minimax-h3" || value.durations.includes(value.defaultDuration),
-  );
+export const canvasVideoSpecificationSchema = z.discriminatedUnion("format", [
+  videoOptionsSchema.safeExtend(videoIdentity),
+  videoModelPresetSchema.extend({ format: z.literal("minimax-h3") }),
+]);
 export type CanvasVideoSpecification = z.infer<typeof canvasVideoSpecificationSchema>;

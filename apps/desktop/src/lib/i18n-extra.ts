@@ -216,6 +216,12 @@ export const extraMessages = {
     "zh-CN": "“{name}”的凭证和 {count} 个模型将被永久删除。已经开始的回复不受影响。",
   },
   删除提供商: { en: "Delete provider", "zh-CN": "删除提供商" },
+  未命名提供商: { en: "Unnamed provider", "zh-CN": "未命名提供商" },
+  配置无法加载: { en: "Configuration could not be loaded", "zh-CN": "配置无法加载" },
+  "将永久删除“{name}”的提供商配置，包括凭证和模型。": {
+    en: 'The provider configuration for "{name}", including credentials and models, will be permanently deleted.',
+    "zh-CN": "将永久删除“{name}”的提供商配置，包括凭证和模型。",
+  },
   已配置密钥: { en: "Credential configured", "zh-CN": "已配置密钥" },
   无密钥: { en: "No credential", "zh-CN": "无密钥" },
   模型提供商: { en: "Model providers", "zh-CN": "模型提供商" },

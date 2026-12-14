@@ -118,9 +118,7 @@ export function ModelList({
                           model.type === "video"
                             ? model.endpointType === "minimax-h3-videos"
                               ? "/video_generation"
-                              : model.videoOptions?.format === "duration-resolution"
-                                ? "duration + resolution + aspect_ratio"
-                                : "seconds + size"
+                              : "seconds + size"
                             : formatContextLength(model.contextLength),
                       })}
                 </p>

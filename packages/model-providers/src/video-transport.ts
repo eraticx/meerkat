@@ -24,11 +24,13 @@ export interface VideoResponseDiagnostic {
   readonly contentType?: string | undefined;
   /** 上游返回的结构化错误码（如 MiniMax base_resp.status_code 或 error.type/code），不含自由文本。 */
   readonly providerErrorCode?: string | undefined;
+  /** 上游 error.message 原文，仅用于执行提示，不可写入日志或 Trace。 */
+  readonly providerErrorMessage?: string | undefined;
   /** JSON 对象缺少预期字段时记录的安全顶层键名（不含值）。 */
   readonly topLevelKeys?: readonly string[] | undefined;
 }
 
-/** 固定错误码用于安全诊断。创建请求的传输失败可能发生在任务已创建之后。 */
+/** Error.message 只保留固定错误码，避免日志携带上游提示。传输失败不代表任务未创建。 */
 export class VideoProviderError extends Error {
   public constructor(
     public readonly code:
@@ -39,7 +41,7 @@ export class VideoProviderError extends Error {
       | "RESPONSE_TOO_LARGE",
     public readonly httpStatus?: number,
     public readonly retryAfterMs?: number,
-    /** 创建回执解析失败时的结构化诊断，供本地运行日志与提示使用。 */
+    /** 响应诊断。日志只选取结构化字段，不应记录整个对象。 */
     public readonly response?: Readonly<VideoResponseDiagnostic>,
     /** 传输失败发生的阶段及可记录的底层错误码。 */
     public readonly network?: Readonly<{ phase: VideoNetworkPhase; code: string | undefined }>,
@@ -135,7 +137,7 @@ export function videoResponseObject(value: unknown): Record<string, unknown> | u
 
 /**
  * 只读一次创建回执并取出任务标识字段。
- * 解析失败或上游返回业务错误时附带安全的结构化诊断，不包含响应正文与凭证。
+ * 缺少任务标识时提取业务错误码与展示用消息，不保留完整响应。
  * @param response - 创建请求的响应。
  * @param field - 协议约定的任务标识字段。
  * @returns 可用于续查的任务标识。
@@ -182,15 +184,13 @@ export async function readVideoReceiptId(
     const topLevelKeys = Object.keys(record)
       .filter((key) => /^[A-Za-z0-9_.-]{1,40}$/u.test(key))
       .slice(0, 8);
-    const providerErrorCode = extractSafeVideoProviderErrorCode(record);
+    const provider = readVideoProviderError(record);
+    const missingId = field === "id" ? "missing_id" : "missing_task_id";
     throw new VideoProviderError("INVALID_RESPONSE", response.status, undefined, {
-      reason: providerErrorCode
-        ? "provider_error"
-        : field === "id"
-          ? "missing_id"
-          : "missing_task_id",
+      reason:
+        provider.providerErrorCode || provider.providerErrorMessage ? "provider_error" : missingId,
       contentType,
-      ...(providerErrorCode ? { providerErrorCode } : {}),
+      ...provider,
       ...(topLevelKeys.length ? { topLevelKeys } : {}),
     });
   }
@@ -332,7 +332,16 @@ export function extractSafeVideoProviderErrorCode(
   return undefined;
 }
 
-/** 对非 2xx JSON 响应做有界读取，仅提取受限结构化错误码用于诊断。 */
+/** HTTP 错误和缺少任务编号的业务错误共用解析逻辑，非空消息按原文展示。 */
+function readVideoProviderError(record: Record<string, unknown>) {
+  const message = videoResponseObject(record["error"])?.["message"];
+  return {
+    providerErrorCode: extractSafeVideoProviderErrorCode(record),
+    providerErrorMessage: typeof message === "string" && message.trim() ? message : undefined,
+  };
+}
+
+/** 有界读取非 2xx JSON 错误；无法解析时仍保留 HTTP 诊断。 */
 async function readHttpErrorDiagnostic(
   response: Response,
 ): Promise<VideoResponseDiagnostic | undefined> {
@@ -344,8 +353,7 @@ async function readHttpErrorDiagnostic(
   try {
     const bytes = await readVideoResponseBytes(response, 64 * 1024);
     const record = videoResponseObject(JSON.parse(bytes.toString("utf8")));
-    const providerErrorCode = record ? extractSafeVideoProviderErrorCode(record) : undefined;
-    return { reason: "provider_error", contentType, providerErrorCode };
+    return { reason: "provider_error", contentType, ...(record && readVideoProviderError(record)) };
   } catch {
     return { reason: "provider_error", contentType };
   }

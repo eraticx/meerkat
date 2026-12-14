@@ -35,6 +35,7 @@ import {
   type ModelThinkingMetadata,
   type ModelReference,
   type QuickModelSettings,
+  type UnavailableModelProvider,
   type UpdateModelProviderModelRequest,
   type UpdateModelProviderRequest,
 } from "@meerkat/protocol";
@@ -103,6 +104,22 @@ export class ModelProviderService {
     return Object.entries(this.config.models.providers).map(([id, provider]) =>
       toModelProvider(id, provider),
     );
+  }
+
+  /** @returns 用于管理页展示的未加载配置摘要。 */
+  public listUnavailableProviders(): UnavailableModelProvider[] {
+    return this.configStore.listUnavailableProviders();
+  }
+
+  /**
+   * 删除无法加载的配置，等待配置文件写入。
+   * @param id 管理列表返回的删除 ID。
+   * @throws {ModelProviderNotFoundError} 条目不存在时抛出。
+   */
+  public async deleteUnavailableProvider(id: string): Promise<void> {
+    if (!(await this.configStore.deleteUnavailableProvider(id))) {
+      throw new ModelProviderNotFoundError();
+    }
   }
 
   /**

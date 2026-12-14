@@ -164,7 +164,7 @@ export function CanvasVideoComposer({
               />
             ) : (
               <>
-                {hasFirstFrame && specification.format === "minimax-h3" ? (
+                {hasFirstFrame ? (
                   <p className="pb-2 text-xs text-muted-foreground">画幅跟随首帧</p>
                 ) : (
                   <VideoChoice

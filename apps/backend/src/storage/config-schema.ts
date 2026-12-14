@@ -12,7 +12,11 @@ import {
   modelEndpointTypeSchema,
   imageCapabilitiesSchema,
   imagePixelSizesSchema,
+  defaultVideoOptions,
+  legacyVideoSizes,
+  videoModelAspectRatioSchema,
   videoOptionsSchema,
+  videoResolutionSchema,
   sessionCompactionSettingsSchema,
   DEFAULT_SESSION_COMPACTION_TRIGGER_PERCENT,
 } from "@meerkat/protocol";
@@ -29,6 +33,46 @@ import {
   validateControlConfig,
 } from "./control-config.js";
 
+/** 仅读取旧本地配置时兼容分辨率格式。可精确映射的尺寸沿用原选择，否则使用标准预设。 */
+const legacyVideoOptionsSchema = z
+  .object({
+    format: z.literal("duration-resolution"),
+    operations: videoOptionsSchema.shape.operations,
+    durations: videoOptionsSchema.shape.durations,
+    defaultDuration: videoOptionsSchema.shape.defaultDuration,
+    resolutions: z.array(videoResolutionSchema).max(videoResolutionSchema.options.length),
+    resolution: videoResolutionSchema,
+    aspectRatios: z
+      .array(videoModelAspectRatioSchema)
+      .max(videoModelAspectRatioSchema.options.length),
+    defaultAspectRatio: videoModelAspectRatioSchema,
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.resolutions.includes(value.resolution) &&
+      value.aspectRatios.includes(value.defaultAspectRatio) &&
+      new Set(value.resolutions).size === value.resolutions.length &&
+      new Set(value.aspectRatios).size === value.aspectRatios.length,
+  )
+  .transform((value) => {
+    const { operations, durations, defaultDuration, resolutions, aspectRatios } = value;
+    const defaultSize = legacyVideoSizes[value.resolution + "/" + value.defaultAspectRatio];
+    const sizes = resolutions
+      .flatMap((resolution) =>
+        aspectRatios.map((ratio) => legacyVideoSizes[resolution + "/" + ratio]),
+      )
+      .filter((size) => size !== undefined);
+    return {
+      ...defaultVideoOptions(),
+      operations,
+      durations,
+      defaultDuration,
+      ...(defaultSize ? { sizes, defaultSize } : {}),
+    };
+  })
+  .pipe(videoOptionsSchema);
+
 const modelShape = {
   endpointType: modelEndpointTypeSchema,
   modelId: z.string().trim().min(1).max(200),
@@ -43,7 +87,7 @@ const modelShape = {
   imageProfileId: z.string().trim().min(1).max(200).optional(),
   imageSizes: imagePixelSizesSchema.optional(),
   videoProfileId: z.string().trim().min(1).max(200).optional(),
-  videoOptions: videoOptionsSchema.optional(),
+  videoOptions: videoOptionsSchema.or(legacyVideoOptionsSchema).optional(),
   enabled: z.boolean().default(true),
 };
 const configuredModelSchema = z
@@ -83,7 +127,8 @@ const configuredModelSchema = z
       });
     }
   });
-const providerSchema = z
+/** 按当前端点和模型规格校验单个提供商及其共享连接。 */
+export const modelProviderConfigSchema = z
   .object({
     type: createModelProviderRequestSchema.shape.type,
     imageProvider: createModelProviderRequestSchema.shape.imageProvider,
@@ -106,7 +151,7 @@ export const meerkatConfigSchema = z
       .object({
         lastUsed: modelReferenceSchema.nullable(),
         quick: modelReferenceSchema.nullable(),
-        providers: z.record(compactUuidSchema, providerSchema),
+        providers: z.record(compactUuidSchema, modelProviderConfigSchema),
       })
       .strict()
       .superRefine(validateLastUsedModel)

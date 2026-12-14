@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 
-import { initializeMeerkatConfig, type MeerkatConfig } from "./config.js";
+import { MeerkatConfigStore } from "./config-store.js";
+import { initializeMeerkatConfig } from "./config.js";
 import { acquireDataRootLock } from "./data-root-lock.js";
 import { openMeerkatDatabase, type MeerkatDatabase } from "./database.js";
 import { resolveMeerkatPaths, type MeerkatPaths } from "./paths.js";
@@ -8,7 +9,7 @@ import { resolveMeerkatPaths, type MeerkatPaths } from "./paths.js";
 /** Fully initialized storage resources owned by the Backend process. */
 export interface MeerkatStorage {
   paths: MeerkatPaths;
-  config: MeerkatConfig;
+  configStore: MeerkatConfigStore;
   database: MeerkatDatabase;
 }
 
@@ -38,6 +39,7 @@ export async function initializeMeerkatStorage(rootDirectory: string): Promise<M
     );
 
     const config = await initializeMeerkatConfig(paths.configFile);
+    const configStore = new MeerkatConfigStore(paths.configFile, config);
     database = await openMeerkatDatabase(paths.databaseFile);
     const closeDatabase = database.close;
     database.close = () => {
@@ -47,7 +49,7 @@ export async function initializeMeerkatStorage(rootDirectory: string): Promise<M
         release();
       }
     };
-    return { paths, config, database };
+    return { paths, configStore, database };
   } catch (error) {
     try {
       database?.close();

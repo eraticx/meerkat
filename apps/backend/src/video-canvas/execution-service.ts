@@ -18,10 +18,7 @@ import {
   type CanvasVideoTask,
   type PreparedCanvasVideoCall,
 } from "./video-model-service.js";
-import {
-  definiteVideoSubmissionFailure,
-  unconfirmedVideoSubmission,
-} from "./video-submission-errors.js";
+import { videoSubmissionFailure } from "./video-submission-errors.js";
 import type { CanvasWorkspace } from "./workspace.js";
 
 const log = getLogger("canvas.execution");
@@ -363,6 +360,10 @@ export class CanvasExecutionService {
         executionId: execution.executionId,
         endpointType: execution.metadata.model.endpointType,
         stage: receivedReceipt ? "record-receipt" : "create",
+        requestKind: call.requestKind,
+        durationSeconds: call.durationSeconds,
+        size: call.size,
+        hasFirstFrame: call.hasFirstFrame,
         errorCode:
           providerError?.code ?? (receivedReceipt ? "RECEIPT_SAVE_FAILED" : "UNEXPECTED_ERROR"),
         httpStatus: status,
@@ -373,24 +374,14 @@ export class CanvasExecutionService {
         contentType: providerError?.response?.contentType,
         responseKeys: providerError?.response?.topLevelKeys,
       });
-      const definiteFailureMessage = definiteVideoSubmissionFailure(providerError);
-      if (definiteFailureMessage) {
-        await this.finishVideoFailure(
-          projectId,
-          execution,
-          "failed",
-          "CALL_FAILED",
-          definiteFailureMessage,
-        );
-      } else {
-        await this.finishVideoFailure(
-          projectId,
-          execution,
-          "unknown",
-          "OUTCOME_UNKNOWN",
-          unconfirmedVideoSubmission(providerError, receivedReceipt),
-        );
-      }
+      const failure = videoSubmissionFailure(providerError, receivedReceipt);
+      await this.finishVideoFailure(
+        projectId,
+        execution,
+        failure.status,
+        failure.code,
+        failure.message,
+      );
       return;
     }
     await this.observeVideo(projectId, root, current, task, signal);

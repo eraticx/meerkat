@@ -12,22 +12,12 @@ export const videoModelMessages = {
     en: "Enter the HTTPS API root with its version prefix. Choose the video endpoint when adding a model.",
     "zh-CN": "填写 HTTPS 根地址并保留版本前缀。添加模型时可选择视频端点。",
   },
-  参数格式: { en: "Request format", "zh-CN": "参数格式" },
   "标准尺寸（seconds + size）": {
     en: "Pixel size (seconds + size)",
     "zh-CN": "标准尺寸（seconds + size）",
   },
-  "分辨率与画幅（duration + resolution + aspect_ratio）": {
-    en: "Resolution and ratio (duration + resolution + aspect_ratio)",
-    "zh-CN": "分辨率与画幅（duration + resolution + aspect_ratio）",
-  },
-  "两种格式均使用 /videos。请按上游文档选择参数和可用选项。": {
-    en: "Both formats use /videos. Choose the format and options supported by your provider.",
-    "zh-CN": "两种格式均使用 /videos。请按上游文档选择参数和可用选项。",
-  },
   "时长（秒）": { en: "Duration (seconds)", "zh-CN": "时长（秒）" },
   输出尺寸: { en: "Output size", "zh-CN": "输出尺寸" },
-  画幅: { en: "Aspect ratio", "zh-CN": "画幅" },
   "默认{option}": { en: "Default {option}", "zh-CN": "默认{option}" },
   "首帧会自动适配所选输出尺寸。": {
     en: "The first frame is automatically fitted to the selected output size.",

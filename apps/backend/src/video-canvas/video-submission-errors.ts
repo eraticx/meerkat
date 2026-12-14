@@ -1,9 +1,24 @@
 import type { VideoProviderError } from "@meerkat/model-providers";
 
-/** 识别上游明确拒绝且未创建任务的创建错误，返回可展示的失败原因。 */
-export function definiteVideoSubmissionFailure(
+/** 按状态和错误码判定提交结果；上游消息只补充执行历史，不参与是否已创建的判断。 */
+export function videoSubmissionFailure(
   error: VideoProviderError | undefined,
-): string | undefined {
+  receivedReceipt: boolean,
+) {
+  const rejection = definiteVideoSubmissionFailure(error);
+  const summary = rejection ?? unconfirmedVideoSubmission(error, receivedReceipt);
+  const detail = error?.response?.providerErrorMessage;
+  const text = detail ? `${summary} ${detail}` : summary;
+  // 执行消息上限为 300 个 UTF-16 码元；截断时避免保留半个代理对。
+  const message =
+    text.length <= 300 ? text : `${text.slice(0, 299).replace(/[\uD800-\uDBFF]$/u, "")}…`;
+  return rejection
+    ? ({ status: "failed", code: "CALL_FAILED", message } as const)
+    : ({ status: "unknown", code: "OUTCOME_UNKNOWN", message } as const);
+}
+
+/** 识别上游明确拒绝且未创建任务的创建错误，返回可展示的失败原因。 */
+function definiteVideoSubmissionFailure(error: VideoProviderError | undefined): string | undefined {
   const status = error?.httpStatus;
   const providerCode = error?.response?.providerErrorCode;
   if (
@@ -60,7 +75,7 @@ function definiteProviderRejectionMessage(code: string | undefined): string | un
 }
 
 /** 根据已确认的创建阶段提供可展示的原因。 */
-export function unconfirmedVideoSubmission(
+function unconfirmedVideoSubmission(
   error: VideoProviderError | undefined,
   receivedReceipt: boolean,
 ): string {

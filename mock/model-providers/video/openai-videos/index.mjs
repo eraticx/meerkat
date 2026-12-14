@@ -10,16 +10,16 @@ const SECONDS_PATTERN = /^(?:[1-9]|[12][0-9]|30)$/u;
 const SIZES = new Set([
   "1280x720",
   "720x1280",
+  "1344x768",
+  "768x1344",
   "1792x1024",
   "1024x1792",
   "1920x1080",
   "1080x1920",
   "1024x1024",
 ]);
-const RESOLUTIONS = new Set(["480p", "720p", "768p", "1080p", "2k"]);
-const ASPECT_RATIOS = new Set(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]);
 
-/** @typedef {{seconds: string; size: string} | {duration: number; resolution: string; aspect_ratio: string}} VideoParameters */
+/** @typedef {{seconds: string; size: string}} VideoParameters */
 
 /** @typedef {import("node:http").IncomingMessage} IncomingMessage */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
@@ -64,14 +64,9 @@ export async function createOpenAIVideosMock(origin) {
       const body = await readBody(request);
       if (body === undefined)
         return sendError(response, 413, "invalid_request_error", "Request body too large");
-      const parsed = await parseRequest(body, request.headers["content-type"] ?? "");
+      const parsed = parseRequest(body, request.headers["content-type"] ?? "");
       if (!parsed) {
-        return sendError(
-          response,
-          400,
-          "invalid_request_error",
-          "Expected application/json or multipart/form-data",
-        );
+        return sendError(response, 400, "invalid_request_error", "Expected application/json");
       }
       const validated = validateRequest(parsed);
       if ("error" in validated) {
@@ -164,91 +159,67 @@ async function readBody(request) {
 }
 
 /**
- * 保留 JSON 原始类型。multipart 仅接收一个 input_reference 文件，其余字段均为文本。
+ * 解析 JSON 创建请求并保留原始字段类型。
  * @param {Buffer} body 已限制大小的创建请求正文。
- * @param {string} contentType 完整的 Content-Type，含 multipart 边界。
- * @returns {Promise<{fields: Record<string, unknown>; frame?: Buffer} | null>} 无效格式返回 null。
+ * @param {string} contentType 请求的 Content-Type。
+ * @returns {{fields: Record<string, unknown>} | null} 无效格式返回 null。
  */
-async function parseRequest(body, contentType) {
+function parseRequest(body, contentType) {
   const type = contentType.split(";")[0].trim();
+  if (type !== "application/json") return null;
   try {
-    if (type === "application/json") {
-      const fields = JSON.parse(body.toString("utf8"));
-      return fields && typeof fields === "object" && !Array.isArray(fields) ? { fields } : null;
-    }
-    if (type !== "multipart/form-data") return null;
-    const form = await new globalThis.Response(body, {
-      headers: { "Content-Type": contentType },
-    }).formData();
-    const fields = Object.create(null);
-    let frame;
-    for (const [key, value] of form) {
-      if (key === "input_reference") {
-        if (
-          frame ||
-          typeof value === "string" ||
-          value.type !== "image/png" ||
-          value.size > 24 * 1024 * 1024
-        )
-          return null;
-        frame = Buffer.from(await value.arrayBuffer());
-      } else {
-        if (typeof value !== "string" || Object.hasOwn(fields, key)) return null;
-        fields[key] = value;
-      }
-    }
-    return frame ? { fields, frame } : null;
+    const fields = JSON.parse(body.toString("utf8"));
+    return fields && typeof fields === "object" && !Array.isArray(fields) ? { fields } : null;
   } catch {
     return null;
   }
 }
 
 /**
- * 只接收一套完整的创建参数，检查字段类型和首帧约束。模型可用子集由画布校验。
- * @param {{fields: Record<string, unknown>; frame?: Buffer}} parsed 已解析的请求。
+ * 解码 PNG Base64 Data URL；超出大小或编码无效时返回 null。
+ * @param {unknown} value 请求中的 input_reference 字段。
+ * @returns {Buffer | null} 解码后的字节。
+ */
+function decodePngDataUrl(value) {
+  const prefix = "data:image/png;base64,";
+  if (typeof value !== "string" || !value.startsWith(prefix)) return null;
+  const encoded = value.slice(prefix.length);
+  if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) || encoded.length % 4 !== 0) return null;
+  const frame = Buffer.from(encoded, "base64");
+  return frame.length <= 24 * 1024 * 1024 ? frame : null;
+}
+
+/**
+ * 只接收一套完整的创建参数，检查字段类型和首帧 Data URL 约束。模型可用子集由画布校验。
+ * @param {{fields: Record<string, unknown>}} parsed 已解析的请求。
  * @returns {{model: string; prompt: string; parameters: VideoParameters} | {error: string; code: string}} 任务参数或固定错误。
  */
-function validateRequest({ fields, frame }) {
-  const { model, prompt, seconds, size, resolution, aspect_ratio } = fields;
+function validateRequest({ fields }) {
+  const { model, prompt, seconds, size, input_reference: reference } = fields;
   if (typeof model !== "string" || !model.trim() || model.length > 200)
     return { error: "model is required", code: "invalid_request_error" };
   if (typeof prompt !== "string" || !prompt.trim() || [...prompt].length > MAX_PROMPT_CHARACTERS)
     return { error: "prompt must be a non-empty string", code: "invalid_request_error" };
+
+  const hasReference = Object.hasOwn(fields, "input_reference");
+  const frame = hasReference ? decodePngDataUrl(reference) : undefined;
   if (
-    frame &&
-    (frame.length < 33 ||
+    hasReference &&
+    (!frame ||
+      frame.length < 33 ||
       !frame.subarray(0, 8).equals(PNG_SIGNATURE) ||
       frame.toString("ascii", 12, 16) !== "IHDR")
   )
-    return { error: "input_reference must be a PNG image", code: "invalid_request_error" };
+    return { error: "input_reference must be a PNG data URL", code: "invalid_request_error" };
 
-  if (Object.hasOwn(fields, "seconds") || Object.hasOwn(fields, "size")) {
-    if (typeof seconds !== "string" || !SECONDS_PATTERN.test(seconds))
-      return { error: "seconds must be a decimal string", code: "invalid_seconds" };
-    if (Object.keys(fields).length !== 4 || !SIZES.has(size))
-      return { error: "Expected seconds and a supported size only", code: "invalid_request_error" };
-    if (frame && frame.readUInt32BE(16) + "x" + frame.readUInt32BE(20) !== size)
-      return { error: "input_reference must match size", code: "invalid_request_error" };
-    return { model, prompt, parameters: { seconds, size } };
-  }
-
-  // 表单的 duration 是文本，JSON 的 duration 必须是整数。
-  const duration =
-    frame && typeof fields.duration === "string" && SECONDS_PATTERN.test(fields.duration)
-      ? Number(fields.duration)
-      : fields.duration;
-  if (typeof duration !== "number" || !Number.isInteger(duration) || duration < 1 || duration > 30)
-    return { error: "duration must be an integer between 1 and 30", code: "invalid_duration" };
-  if (
-    Object.keys(fields).length !== 5 ||
-    !RESOLUTIONS.has(resolution) ||
-    !ASPECT_RATIOS.has(aspect_ratio)
-  )
-    return {
-      error: "Expected duration, resolution and aspect_ratio only",
-      code: "invalid_request_error",
-    };
-  return { model, prompt, parameters: { duration, resolution, aspect_ratio } };
+  if (typeof seconds !== "string" || !SECONDS_PATTERN.test(seconds))
+    return { error: "seconds must be a decimal string", code: "invalid_seconds" };
+  const expectedKeys = hasReference ? 5 : 4;
+  if (Object.keys(fields).length !== expectedKeys || !SIZES.has(size))
+    return { error: "Expected seconds and a supported size only", code: "invalid_request_error" };
+  if (frame && frame.readUInt32BE(16) + "x" + frame.readUInt32BE(20) !== size)
+    return { error: "input_reference must match size", code: "invalid_request_error" };
+  return { model, prompt, parameters: { seconds, size } };
 }
 
 /**

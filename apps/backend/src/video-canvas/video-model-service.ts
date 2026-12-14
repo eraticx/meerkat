@@ -13,6 +13,7 @@ import {
   MAX_GENERATED_VIDEO_BYTES,
   isVideoModelEndpoint,
   resolveCanvasVideoParameters,
+  type CanvasExecutionModelSnapshot,
   type CanvasExecutionResultCode,
   type CanvasModelSnapshot,
   type CanvasVideoGeneration,
@@ -38,9 +39,13 @@ export const CANVAS_VIDEO_OBSERVATION_MS = 30 * 60_000;
 const QUERY_RETRY_DELAYS = [5_000, 10_000, 20_000, 40_000, 60_000];
 const DOWNLOAD_RETRY_DELAYS = [2_000, 4_000];
 
-/** 返回给画布执行层的单次准备句柄。请求体和凭证只在本进程内持有。 */
+/** 单次提交句柄仅暴露模型和本次请求的诊断字段，正文与凭证留在服务内部。 */
 export interface PreparedCanvasVideoCall {
   readonly model: CanvasModelSnapshot;
+  readonly requestKind: VideoPreparedRequest["kind"];
+  readonly durationSeconds: number;
+  readonly size: VideoPixelSize | undefined;
+  readonly hasFirstFrame: boolean;
 }
 
 interface VideoConnection {
@@ -146,7 +151,13 @@ export class CanvasVideoModelService {
         apiKey: provider.credential.apiKey,
         profileId,
       });
-      const prepared = Object.freeze({ model });
+      const prepared = Object.freeze({
+        model,
+        requestKind: request.kind,
+        durationSeconds: output.durationSeconds,
+        size: output.size,
+        hasFirstFrame: firstFrame !== undefined,
+      });
       this.prepared.set(prepared, {
         request,
         connection: videoConnection(client, model.modelId, provider.credential.apiKey, profileId),
@@ -174,9 +185,9 @@ export class CanvasVideoModelService {
     };
   }
 
-  /** 用稳定配置 ID 和连接指纹校验续查连接。任一身份不符时保留原执行的未知结论。 */
+  /** 恢复原视频任务，仅在历史端点、当前模型和连接指纹全部匹配时返回续查句柄。 */
   public restore(
-    model: CanvasModelSnapshot,
+    model: CanvasExecutionModelSnapshot,
     receipt: CanvasStoredVideoTask,
   ): CanvasVideoTask | null {
     const provider = this.providers.getProvider(model.providerId);

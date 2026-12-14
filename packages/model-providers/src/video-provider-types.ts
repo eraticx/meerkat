@@ -40,7 +40,7 @@ export type VideoGenerationInput = {
   readonly profileId?: string | undefined;
   readonly prompt: string;
   /** 已按模型规格解析的参数。适配器只发送所选格式对应的字段。 */
-  readonly format: "seconds-size" | "duration-resolution" | "minimax-h3";
+  readonly format: "seconds-size" | "minimax-h3";
   readonly durationSeconds: number;
   readonly size?: string;
   readonly resolution?: VideoResolution;
@@ -57,7 +57,7 @@ export interface VideoTaskHandle {
   readonly taskId?: string | undefined;
 }
 
-/** 已编码的创建请求；JSON 走普通正文，首帧模式使用 multipart 上传参考图。 */
+/** 已编码的创建请求，支持 JSON 正文与可选的 multipart 表单。 */
 export type VideoPreparedRequest =
   | { readonly kind: "json"; readonly body: string }
   | {

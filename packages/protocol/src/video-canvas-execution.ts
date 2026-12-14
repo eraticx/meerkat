@@ -38,9 +38,15 @@ export const canvasVideoProgressSchema = z
   .strict();
 export type CanvasVideoProgress = z.infer<typeof canvasVideoProgressSchema>;
 
+/** 执行快照保存调用时的端点标识，供历史展示和原连接比对。 */
+export const canvasExecutionModelSnapshotSchema = canvasModelSnapshotSchema.extend({
+  endpointType: z.string().min(1).max(200),
+});
+export type CanvasExecutionModelSnapshot = z.infer<typeof canvasExecutionModelSnapshotSchema>;
+
 export const canvasExecutionMetadataSchema = z
   .object({
-    model: canvasModelSnapshotSchema,
+    model: canvasExecutionModelSnapshotSchema,
     phase: z.enum(["persisting-results", "results-settled"]).optional(),
     startedAt: z.number().int().nonnegative().optional(),
     videoProgress: canvasVideoProgressSchema.optional(),

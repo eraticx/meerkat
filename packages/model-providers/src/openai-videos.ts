@@ -1,4 +1,4 @@
-import { readVideoFirstFrameSize } from "./video-first-frame.js";
+import { encodeVideoFirstFrame } from "./video-first-frame.js";
 import {
   createVideoFetch,
   fetchVideoResultBytes,
@@ -12,7 +12,6 @@ import {
 } from "./video-transport.js";
 import type {
   VideoFirstFrameLimits,
-  VideoPreparedRequest,
   VideoProviderAdapter,
   VideoProviderClient,
   VideoProviderConnection,
@@ -52,7 +51,7 @@ const STATUS_ALIASES = new Map<string, "queued" | "running" | "succeeded" | "fai
 
 /**
  * OpenAI Videos（`POST /videos`）兼容适配器。
- * 文生视频发送 JSON；首帧模式按官方约定使用 multipart 上传 `input_reference`。
+ * 仅发送 seconds 和 size，文生视频与首帧均使用 JSON；首帧须与 size 完全一致，通过 input_reference 发送 PNG Data URL。
  */
 export const openAIVideosAdapter: VideoProviderAdapter = {
   presets: [],
@@ -69,44 +68,20 @@ export const openAIVideosAdapter: VideoProviderAdapter = {
       duration < 1 ||
       duration > 30 ||
       input.seed !== undefined ||
-      input.profileId !== undefined
+      input.profileId !== undefined ||
+      input.format !== "seconds-size" ||
+      !size ||
+      !/^\d{3,4}x\d{3,4}$/u.test(size) ||
+      resolution !== undefined ||
+      aspectRatio !== undefined
     )
       throw new VideoProviderError("INVALID_REQUEST");
 
-    // 一次创建只使用一种字段格式。JSON 保留数字类型，multipart 使用普通文本字段。
-    let fields: Record<string, string | number>;
-    if (
-      input.format === "seconds-size" &&
-      size &&
-      /^\d{3,4}x\d{3,4}$/u.test(size) &&
-      !resolution &&
-      !aspectRatio
-    ) {
-      fields = { model, prompt, seconds: String(duration), size };
-    } else if (input.format === "duration-resolution" && resolution && aspectRatio && !size) {
-      fields = {
-        model,
-        prompt,
-        duration,
-        resolution: resolution.toLowerCase(),
-        aspect_ratio: aspectRatio,
-      };
-    } else throw new VideoProviderError("INVALID_REQUEST");
-
+    const fields = { model, prompt, seconds: String(duration), size };
     if (input.operation === "text-to-video") return { kind: "json", body: JSON.stringify(fields) };
-    const { width, height } = readVideoFirstFrameSize(input.firstFrame, FIRST_FRAME);
-    if (size && size !== `${width}x${height}`) throw new VideoProviderError("INVALID_REQUEST");
-    return {
-      kind: "multipart",
-      fields: Object.fromEntries(
-        Object.entries(fields).map(([key, value]) => [key, String(value)]),
-      ),
-      reference: {
-        fileName: "first-frame.png",
-        mediaType: FIRST_FRAME.mediaType,
-        data: input.firstFrame,
-      },
-    };
+    const { dataUrl, width, height } = encodeVideoFirstFrame(input.firstFrame, FIRST_FRAME);
+    if (size !== `${width}x${height}`) throw new VideoProviderError("INVALID_REQUEST");
+    return { kind: "json", body: JSON.stringify({ ...fields, input_reference: dataUrl }) };
   },
   resolveEndpoint: openAIVideosCreateEndpoint,
   createClient: createOpenAIVideosClient,
@@ -132,21 +107,15 @@ function createOpenAIVideosClient(connection: VideoProviderConnection): VideoPro
     endpoint,
     pollIntervalMs: 10_000,
     async submit(request, signal) {
+      if (request.kind !== "json") throw new VideoProviderError("INVALID_REQUEST");
       const response = await send(
         endpoint,
-        request.kind === "json"
-          ? {
-              method: "POST",
-              headers: { ...apiHeaders, "Content-Type": "application/json" },
-              body: request.body,
-              signal: signal ?? null,
-            }
-          : {
-              method: "POST",
-              headers: apiHeaders,
-              body: toFormData(request),
-              signal: signal ?? null,
-            },
+        {
+          method: "POST",
+          headers: { ...apiHeaders, "Content-Type": "application/json" },
+          body: request.body,
+          signal: signal ?? null,
+        },
         120_000,
       );
       return { id: await readVideoReceiptId(response, "id") };
@@ -180,20 +149,6 @@ function createOpenAIVideosClient(connection: VideoProviderConnection): VideoPro
       });
     },
   };
-}
-
-/** 组装 multipart 正文；`input_reference` 使用官方约定的文件字段。 */
-function toFormData(request: Extract<VideoPreparedRequest, { kind: "multipart" }>): FormData {
-  const body = new FormData();
-  for (const [key, value] of Object.entries(request.fields)) body.set(key, value);
-  if (request.reference) {
-    body.set(
-      "input_reference",
-      new Blob([new Uint8Array(request.reference.data)], { type: request.reference.mediaType }),
-      request.reference.fileName,
-    );
-  }
-  return body;
 }
 
 /** 归一化任务状态；成功时保留上游给出的直链，缺失时由客户端读取 `/content`。 */

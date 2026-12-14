@@ -33,6 +33,8 @@
 - `POST /api/model-providers`：新增，返回 `201 { provider }`。
 - `PATCH /api/model-providers/:providerId`：编辑，返回 `{ provider }`。
 - `DELETE /api/model-providers/:providerId`：删除提供商及其模型，返回 `204`，同时清除匹配的最近使用和快速模型引用。
+- `GET /api/model-providers/unavailable` 返回 `{ providers: [{ id, name }] }`。`id` 是本次 Backend 启动为删除操作分配的标识。配置缺少有效名称时，`name` 为 `null`。
+- `DELETE /api/model-providers/unavailable/:id` 删除对应的配置条目，保存成功后返回 `204`。若条目不存在，返回 `404 MODEL_PROVIDER_NOT_FOUND`。
 
 新增请求：
 
@@ -150,7 +152,7 @@ GPT Image 2.6 Flare 和 Sunburst 的画布尺寸预设由 OpenAI 适配器提供
 
 同一提供商下以“端点类型 + 上游模型 ID”判断重复，允许同一个 ID 分别使用 Chat Completions、Responses 等端点。编辑模型只能更改为提供商类型内的端点，跨类型请求返回 `400 INVALID_REQUEST`；省略 `enabled` 保留原值，同一端点和模型目标下省略参数、思考设置时保留原值。切换端点不继承旧端点的省略参数。
 
-禁用提供商或模型会清除匹配的最近使用引用；删除提供商或模型同时清除匹配的快速模型引用。已经开始的调用持有自己的配置快照，不受后续编辑、禁用或删除影响。
+禁用提供商或模型会清除匹配的最近使用引用。删除提供商或模型同时清除匹配的快速模型引用。已经开始的调用沿用提交时捕获的配置。进入画布时读取当前可用模型，缺失的选择需重新指定。提交生成时，Backend 按配置 ID 再次检查提供商和模型。
 
 ## 视频模型配置
 
@@ -162,7 +164,7 @@ GPT Image 2.6 Flare 和 Sunburst 的画布尺寸预设由 OpenAI 适配器提供
 
 `videoOptions` 设置这个模型实际可用的操作、时长、输出选项及其默认值。`operations` 支持 `text-to-video`、`first-frame-to-video`，可单选或全选。`durations` 为 1–30 范围内的整数秒列表，允许离散选项。所有选项列表都须非空且无重复，默认值必须包含在对应的列表中。
 
-标准尺寸格式使用固定像素尺寸。以下示例也是缺省配置。
+`videoOptions.format` 仅接受 `seconds-size`，以固定像素尺寸提交。以下示例也是缺省配置。
 
 ```json
 {
@@ -180,27 +182,9 @@ GPT Image 2.6 Flare 和 Sunburst 的画布尺寸预设由 OpenAI 适配器提供
 }
 ```
 
-支持 `duration`、`resolution` 和 `aspect_ratio` 的中转可选分辨率与画幅格式。下面的配置把时长限制为 5、10 或 15 秒。
+读取本地旧版 `duration-resolution` 配置时，保留操作、时长选项和默认时长。默认分辨率和画幅对应到 720P、768P 或 1080P 横竖预设时，沿用对应的默认尺寸及可映射的尺寸选项；否则采用上述标准尺寸预设。768P 横屏使用 `1344x768`，竖屏使用 `768x1344`，不影响已指定 `size` 的草稿或标准配置。读取时不改写文件，下次保存配置时写入标准格式。
 
-```json
-{
-  "source": "custom",
-  "endpointType": "openai-videos",
-  "modelId": "gateway/video-relay",
-  "videoOptions": {
-    "format": "duration-resolution",
-    "operations": ["text-to-video", "first-frame-to-video"],
-    "durations": [5, 10, 15],
-    "defaultDuration": 5,
-    "resolutions": ["720P", "1080P"],
-    "resolution": "720P",
-    "aspectRatios": ["16:9", "9:16"],
-    "defaultAspectRatio": "16:9"
-  }
-}
-```
-
-两种格式的专用字段互斥。编辑同一端点和模型 ID 时，省略 `videoOptions` 保留原设置，传入 `null` 恢复标准默认值。新增、改为其他模型 ID 或切换至此端点时，省略该字段采用标准默认值。列表和详情均返回有效的 `videoOptions`，包括此前没有保存这个字段的模型。`openai-videos` 不接受 `videoProfileId`。
+编辑同一端点和模型 ID 时，省略 `videoOptions` 保留原设置，传入 `null` 恢复标准默认值。新增、改为其他模型 ID 或切换至此端点时，省略该字段采用标准默认值。列表和详情均返回有效的 `videoOptions`，包括此前没有保存这个字段的模型。`openai-videos` 不接受 `videoProfileId`。
 
 ### MiniMax H3 V2
 
@@ -257,6 +241,6 @@ Backend 使用共享连接请求标准 `GET {baseURL}/models`，并将 `data[].i
 
 上游原始响应、凭证和内部异常不会进入错误载荷。
 
-首次安装创建 `schemaVersion: 1` 的配置，仅接受当前 v1 结构。每个提供商必须显式声明 `type`，所有下属模型（包括禁用模型）的端点均须与其类型一致。开发阶段的旧配置不自动转换；版本或字段不兼容时保留原文件并报错，不推断类别、拆分提供商或迁移会话和生成任务引用。
+首次安装创建 `schemaVersion: 1` 的配置。启动时逐条校验提供商。每个提供商必须显式声明 `type`，所有下属模型（包括禁用模型）的端点均须与其类型一致。校验失败的提供商留在配置文件中，运行日志记录未加载的条目数量。快速模型或最近使用的模型找不到对应配置时，在运行时视为空。其余配置内容和配置版本须通过完整校验才能启动。
 
-无效配置明确报错，不以空配置覆盖；同一 Backend 内的配置更新串行执行。
+同一 Backend 内的配置更新串行执行。「提供商管理」将这些条目标为「配置无法加载」。用户可确认删除整条配置及其凭证和模型。保存配置时校验当前运行配置，并保留其余未加载条目的原值。下次启动会重新校验这些条目。

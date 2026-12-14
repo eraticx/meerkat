@@ -1,6 +1,6 @@
 import { LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 
-import type { ModelProvider } from "@meerkat/protocol";
+import type { ModelProvider, UnavailableModelProvider } from "@meerkat/protocol";
 
 import { Button } from "@/components/ui/button";
 import { t, useLocaleStore } from "@/lib/i18n";
@@ -8,6 +8,8 @@ import { modelProviderTypeLabels } from "@/lib/model-endpoints";
 
 interface ProviderListProps {
   readonly providers: readonly ModelProvider[];
+  /** 无法加载的配置在列表中提示状态并提供删除操作。 */
+  readonly unavailableProviders: readonly UnavailableModelProvider[];
   readonly selectedProviderId: string | null;
   readonly isLoading: boolean;
   readonly isSaving: boolean;
@@ -16,16 +18,18 @@ interface ProviderListProps {
   readonly onSelect: (providerId: string) => void;
   readonly onEdit: (provider: ModelProvider) => void;
   readonly onDelete: (provider: ModelProvider) => void;
+  readonly onDeleteUnavailable: (provider: UnavailableModelProvider) => void;
 }
 
 /**
- * Renders configured credentials and provider-level actions.
+ * 显示提供商配置、加载状态和管理操作。
  *
  * @param props - Provider collection, selection/loading state and action callbacks.
  * @returns The provider-management list pane.
  */
 export function ProviderList({
   providers,
+  unavailableProviders,
   selectedProviderId,
   isLoading,
   isSaving,
@@ -34,6 +38,7 @@ export function ProviderList({
   onSelect,
   onEdit,
   onDelete,
+  onDeleteUnavailable,
 }: ProviderListProps) {
   useLocaleStore((state) => state.locale);
   return (
@@ -58,7 +63,7 @@ export function ProviderList({
           <div className="flex h-28 items-center justify-center text-muted-foreground">
             <LoaderCircle className="size-5 animate-spin" aria-label={t("正在加载模型提供商")} />
           </div>
-        ) : providers.length === 0 ? (
+        ) : providers.length === 0 && unavailableProviders.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-3 py-10 text-center">
             <p className="text-sm font-medium">{t("尚未配置提供商")}</p>
             <Button type="button" disabled={isSaving} onClick={onCreate}>
@@ -78,6 +83,14 @@ export function ProviderList({
                 onSelect={onSelect}
                 onEdit={onEdit}
                 onDelete={onDelete}
+              />
+            ))}
+            {unavailableProviders.map((provider) => (
+              <UnavailableProviderRow
+                key={`unavailable:${provider.id}`}
+                provider={provider}
+                disabled={isSaving || loadingProviderId !== null}
+                onDelete={() => onDeleteUnavailable(provider)}
               />
             ))}
           </div>
@@ -140,18 +153,59 @@ function ProviderRow({
       >
         {loadingProviderId === provider.id ? <LoaderCircle className="animate-spin" /> : <Pencil />}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="mt-1.5 mr-1 text-destructive hover:text-destructive"
+      <ProviderDeleteButton
+        name={provider.name}
         disabled={isSaving || loadingProviderId !== null}
-        aria-label={`${t("删除提供商")} ${provider.name}`}
-        title={t("删除提供商")}
-        onClick={() => onDelete(provider)}
-      >
-        <Trash2 />
-      </Button>
+        onDelete={() => onDelete(provider)}
+      />
     </div>
+  );
+}
+
+function UnavailableProviderRow({
+  provider,
+  disabled,
+  onDelete,
+}: {
+  readonly provider: UnavailableModelProvider;
+  readonly disabled: boolean;
+  readonly onDelete: () => void;
+}) {
+  const name = provider.name ?? t("未命名提供商");
+  return (
+    <div className="flex min-w-0 items-start rounded-md hover:bg-muted/60">
+      <div className="min-w-0 flex-1 px-3 py-2.5">
+        <span className="block truncate text-sm font-medium" data-locale-skip>
+          {name}
+        </span>
+        <span className="mt-1 block text-xs text-muted-foreground">{t("配置无法加载")}</span>
+      </div>
+      <ProviderDeleteButton name={name} disabled={disabled} onDelete={onDelete} />
+    </div>
+  );
+}
+
+function ProviderDeleteButton({
+  name,
+  disabled,
+  onDelete,
+}: {
+  readonly name: string;
+  readonly disabled: boolean;
+  readonly onDelete: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className="mt-1.5 mr-1 text-destructive hover:text-destructive"
+      disabled={disabled}
+      aria-label={`${t("删除提供商")} ${name}`}
+      title={t("删除提供商")}
+      onClick={onDelete}
+    >
+      <Trash2 />
+    </Button>
   );
 }

@@ -50,12 +50,12 @@ CLI 默认连接开发 Backend 的 `http://127.0.0.1:16767`。独立启动 Backe
 
 在「设置 → 模型」新增视频提供商，使用本地 Mock 的 API Key `mock`。按下表填写 Base URL，在添加模型时选择端点。两个版本的根地址不同，请分别创建提供商。
 
-| Base URL                     | 模型端点      | 模型 ID 与参数                                                               |
-| ---------------------------- | ------------- | ---------------------------------------------------------------------------- |
-| `https://127.0.0.1:16768/v1` | OpenAI Videos | 手动填写模型 ID，如 `mock-video`。可选择标准尺寸或分辨率与画幅两种参数格式。 |
-| `https://127.0.0.1:16768/v2` | MiniMax H3 V2 | 选择 `MiniMax-H3`、`MiniMax-H3-Highspeed` 或 `MiniMax-H3-Lite`。             |
+| Base URL                     | 模型端点      | 模型 ID 与参数                                                     |
+| ---------------------------- | ------------- | ------------------------------------------------------------------ |
+| `https://127.0.0.1:16768/v1` | OpenAI Videos | 手动填写模型 ID，如 `mock-video`。使用标准 `seconds + size` 参数。 |
+| `https://127.0.0.1:16768/v2` | MiniMax H3 V2 | 选择 `MiniMax-H3`、`MiniMax-H3-Highspeed` 或 `MiniMax-H3-Lite`。   |
 
-启用模型后，在视频画布选择该模型并提交。OpenAI Videos Mock 按[视频生成协议](docs/api/video-generation.md)检查字段组合、JSON 类型及 multipart 首帧。标准尺寸模式下，Backend 会在提交时将首帧适配到所选输出尺寸。
+启用模型后，在视频画布选择该模型并提交。OpenAI Videos Mock 按[视频生成协议](docs/api/video-generation.md)检查字段组合、JSON 类型及首帧 Data URL。Backend 会在提交时将首帧适配到所选输出尺寸。
 
 | 提示词首行             | 模拟响应                                      |
 | ---------------------- | --------------------------------------------- |
