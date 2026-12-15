@@ -17,10 +17,14 @@ const MAX_STORE_TOTAL_CHARS = 1024 * 1024;
 const MAX_DIAGNOSTIC_KEYS = 20;
 const MAX_DIAGNOSTIC_KEY_PREVIEW_CHARS = 120;
 
-const DEFAULT_STORE_GLOBAL_LINE =
-  "- `store(key, value)` and `load(key)` keep JSON values across codemode calls.";
-const AUGMENTED_STORE_GLOBAL_LINE =
-  "- `store(key, value)` and `load(key)` keep small JSON state across codemode calls on this session branch (max 256 Ki JSON chars per value, 1 Mi total; keys cannot be enumerated and are cleared on session compaction). Reserve `store()` for IDs, cursors, or short summaries, and delete finished keys with `store(key, undefined)`. Keep large data in script variables or write it to a file with a tool.";
+const DEFAULT_STORE_GLOBAL_PATTERNS = [
+  "- `store(key, value)` and `load(key)` keep JSON values across codemode calls.",
+  "`store(key, value)`/`load(key)` across calls",
+] as const;
+const AUGMENTED_STORE_NOTE =
+  "Store bounds: `store(key, value)`/`load(key)` keep small JSON state on this session branch (max 256 Ki JSON chars per value, 1 Mi total; keys cannot be enumerated and are cleared on session compaction). Reserve `store()` for IDs, cursors, or short summaries, delete finished keys with `store(key, undefined)`, and keep large data in script variables or write it to a file with a tool.";
+const COMPACT_STORE_INLINE_REPLACEMENT =
+  "`store(key, value)`/`load(key)` for small branch state (256 Ki/value, 1 Mi total; cleared on compaction; delete finished keys with `store(key, undefined)`)";
 
 const STORE_LIMIT_ERROR_PATTERN =
   /RangeError:\s*(?:store is full:|store\([^\n]*\) value has \d+ characters of JSON, more than the limit of \d+\.)/;
@@ -118,13 +122,21 @@ function wrapCodemodeToolDefinition(definition: ToolDefinition): ToolDefinition 
   };
 }
 
-/** Replaces Pi's default `store/load` global bullet with explicit limits and lifecycle rules. */
+/** Clarifies `store/load` limits and lifecycle rules in Pi's `codemode` tool description. */
 function augmentCodemodeDescription(description: string): string {
-  if (description.includes(AUGMENTED_STORE_GLOBAL_LINE)) return description;
-  if (description.includes(DEFAULT_STORE_GLOBAL_LINE)) {
-    return description.replace(DEFAULT_STORE_GLOBAL_LINE, AUGMENTED_STORE_GLOBAL_LINE);
+  if (
+    description.includes(COMPACT_STORE_INLINE_REPLACEMENT) ||
+    description.includes(AUGMENTED_STORE_NOTE)
+  ) {
+    return description;
   }
-  return `${description}\n${AUGMENTED_STORE_GLOBAL_LINE}`;
+  if (description.includes(DEFAULT_STORE_GLOBAL_PATTERNS[1])) {
+    return description.replace(DEFAULT_STORE_GLOBAL_PATTERNS[1], COMPACT_STORE_INLINE_REPLACEMENT);
+  }
+  if (description.includes(DEFAULT_STORE_GLOBAL_PATTERNS[0])) {
+    return description.replace(DEFAULT_STORE_GLOBAL_PATTERNS[0], `- ${AUGMENTED_STORE_NOTE}`);
+  }
+  return `${description}\n${AUGMENTED_STORE_NOTE}`;
 }
 
 /** Appends key-size diagnostics (without stored values) when a script hits `store()` limits. */

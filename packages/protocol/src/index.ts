@@ -30,6 +30,7 @@ export * from "./session-tasks.js";
 export * from "./session-runtime.js";
 export * from "./session-events.js";
 export * from "./session-notifications.js";
+export * from "./session-overview.js";
 export * from "./runtime-stream.js";
 export * from "./traces.js";
 export * from "./uuid.js";

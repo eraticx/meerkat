@@ -20,7 +20,7 @@
 | [Backend 运行日志](architecture/runtime-logging.md)                                | 失败诊断、文件轮转与 Desktop 降级提示     |
 | [数据库](database-schema.md)                                                       | SQLite 控制面与 Trace 表                  |
 | [开发规范](../AGENTS.md)                                                           | 开发约定、执行约束与验证要求              |
-| [Pi 官方文档快照](pi/README.md)                                                    | 锁定版本的本地可索引文档                  |
+| [Pi 文档参考](architecture/pi-docs.md)                                             | 锁定版本的包内文档与在线入口              |
 
 模块文档位于 [architecture/modules](architecture/modules)。当前产品统一使用 Session；旧 Conversation/Run 架构不再是有效实现参考。
 

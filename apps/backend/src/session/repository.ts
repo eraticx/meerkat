@@ -171,6 +171,7 @@ export class SessionRepository {
           .run(),
       input.forkSource,
     );
+    this.runtime.changes.overviewChanged(input.sessionId);
     return this.requireSession(input.sessionId);
   }
 
@@ -188,7 +189,7 @@ export class SessionRepository {
       archived: boolean;
     }>,
   ): SessionRecord {
-    this.requireSession(sessionId);
+    const previous = this.requireSession(sessionId);
     this.database.orm
       .update(sessionTable)
       .set({
@@ -204,7 +205,24 @@ export class SessionRepository {
       })
       .where(eq(sessionTable.sessionId, sessionId))
       .run();
-    return this.requireSession(sessionId);
+    const updated = this.requireSession(sessionId);
+    if (
+      previous.title !== updated.title ||
+      previous.archived !== updated.archived ||
+      previous.projectId !== updated.projectId
+    )
+      this.runtime.changes.overviewChanged(sessionId);
+    return updated;
+  }
+
+  /** 项目归档状态提交后，仅通知其所属会话重新判断可见性。 */
+  public projectVisibilityChanged(projectId: string): void {
+    const rows = this.database.orm
+      .select({ id: sessionTable.sessionId })
+      .from(sessionTable)
+      .where(eq(sessionTable.projectId, projectId))
+      .all();
+    for (const { id } of rows) this.runtime.changes.overviewChanged(id);
   }
 
   /** 刷新含当前分支工作模式的可重建 Pi 元数据，保留产品归属；记录缺失时抛错。 */
@@ -242,6 +260,7 @@ export class SessionRepository {
       })
       .where(eq(sessionTable.sessionId, sessionId))
       .run();
+    if (current.title !== values.title) this.runtime.changes.overviewChanged(sessionId);
     return this.requireSession(sessionId);
   }
 

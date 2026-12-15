@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { AlertCircle, Check, Copy, LoaderCircle, Pencil, RotateCcw, X } from "lucide-react";
-import type {
-  ImageRequest,
-  PiAgentMessage,
-  QuotedUserMessage,
-  ResponseFileChangesData,
+import {
+  hasQuotedMessageInstruction,
+  type ImageRequest,
+  type PiAgentMessage,
+  type QuotedReferenceEntry,
+  type QuotedUserMessage,
+  type ResponseFileChangesData,
 } from "@meerkat/protocol";
 import { MarkdownContent } from "@/components/chat/markdown-content";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -175,7 +177,7 @@ export function MessageRow({
   /** 原图片消息的冻结选择；编辑仅修改描述，重新发送仍是图片请求。 */
   readonly imageRequest?: ImageRequest;
   readonly editDraft?: string;
-  readonly editQuotes?: readonly string[];
+  readonly editQuotes?: readonly QuotedReferenceEntry[];
   readonly quotedMessage?: QuotedUserMessage;
   readonly isMutating?: boolean;
   /** 后端受理失败时保留原消息，在正文旁展示错误和重发操作。 */
@@ -188,9 +190,13 @@ export function MessageRow({
   readonly onUserMessageResize?: () => void;
   /** Opens assistant Markdown file destinations; true suppresses the browser navigation. */
   readonly onFileLinkClick?: (target: string) => boolean;
-  readonly onStartEditing?: (entryId: string, content: string, quotes: readonly string[]) => void;
+  readonly onStartEditing?: (
+    entryId: string,
+    content: string,
+    quotes: readonly QuotedReferenceEntry[],
+  ) => void;
   readonly onEditDraftChange?: (content: string) => void;
-  readonly onEditQuotesChange?: (quotes: readonly string[]) => void;
+  readonly onEditQuotesChange?: (quotes: readonly QuotedReferenceEntry[]) => void;
   readonly onCancelEditing?: () => void;
   readonly onSubmitEditing?: () => void;
 }) {
@@ -253,7 +259,7 @@ export function MessageRow({
                 </button>
                 <button
                   type="button"
-                  disabled={!editDraft.trim() || isMutating}
+                  disabled={!hasQuotedMessageInstruction(editDraft, editQuotes) || isMutating}
                   className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2 text-xs text-primary-foreground hover:bg-primary/80 disabled:pointer-events-none disabled:opacity-50"
                   onClick={onSubmitEditing}
                 >
@@ -269,20 +275,26 @@ export function MessageRow({
           ) : (
             <Bubble align="end" variant="muted" className="max-w-full">
               <BubbleContent className="rounded-2xl bg-muted/60 px-4 py-2.5 leading-6 whitespace-pre-wrap text-foreground">
-                <CollapsibleUserContent
-                  collapsible={Boolean(content.trim())}
-                  {...(onUserMessageToggle ? { onToggle: onUserMessageToggle } : {})}
-                  {...(onUserMessageResize ? { onResize: onUserMessageResize } : {})}
-                >
-                  {quotedMessage ? (
-                    quotedMessage.body
-                  ) : (
-                    <UserContent content={message.content} pending={pending} />
-                  )}
-                </CollapsibleUserContent>
+                {!quotedMessage || quotedMessage.body.trim() ? (
+                  <CollapsibleUserContent
+                    collapsible={Boolean(content.trim())}
+                    {...(onUserMessageToggle ? { onToggle: onUserMessageToggle } : {})}
+                    {...(onUserMessageResize ? { onResize: onUserMessageResize } : {})}
+                  >
+                    {quotedMessage ? (
+                      quotedMessage.body
+                    ) : (
+                      <UserContent content={message.content} pending={pending} />
+                    )}
+                  </CollapsibleUserContent>
+                ) : null}
                 {quotedMessage ? (
                   <>
-                    <UserQuoteReferences quotes={quotedMessage.quotes} />
+                    <UserQuoteReferences
+                      quotes={quotedMessage.quotes}
+                      standalone={!quotedMessage.body.trim()}
+                      defaultExpanded={!quotedMessage.body.trim()}
+                    />
                     <UserImages content={message.content} pending={pending} />
                   </>
                 ) : null}

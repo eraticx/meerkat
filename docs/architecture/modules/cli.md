@@ -26,7 +26,7 @@ run-events <session-id> <run-id> [--after seq] [--limit 100 | --follow] [--json]
 session-events <session-id> [--after record-id] [--limit 100 | --follow] [--json]
 ```
 
-`watch` 消费 session_snapshot、committed、preview 和 live；文本按响应及偏移去重。CLI 退出只断开订阅；停止活动 Session 必须显式执行 `abort`。
+CLI 通过共享客户端订阅会话和 Run 详情流，不发送 `protocol` 参数，也不依赖版本响应头。`watch` 消费 session_snapshot、committed、preview 和 live；文本按响应及偏移去重。CLI 退出只断开订阅；停止活动 Session 必须显式执行 `abort`。
 
 运行时查询命令输出一页 JSON 和可空 `nextCursor`，不隐式遍历全部历史。审批命令只提交明确指定的决定，不自动批准；`watch` 显示持久审批 ID、标题及请求内容。`run --snapshot` 输出控制、水位及各首批数据，正文、审批和草稿使用各自命令续页；草稿游标固定原响应及水位。`run-events` / `session-events` 默认 JSON 分页；`--follow` 切换到持久 SSE，每行一个验证后的快照、committed 或 preview 帧，按最后交付的持久游标重连并遵守 stdout 背压。`--follow` 不与 `--limit` 混用；未给游标时从快照水位追尾，显式 `--after 0` 从头回放。SIGINT/SIGTERM 只结束订阅，不取消 Run。
 

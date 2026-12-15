@@ -22,6 +22,7 @@ import {
 import type { McpServerDetail } from "@meerkat/protocol";
 
 import type { McpServerService } from "./configure.js";
+import { resolveCodemodeMcpTargets } from "./codemode-targets.js";
 import { describeMcpConnectionFailure } from "./connection-error.js";
 
 const STATELESS_MCP_PROTOCOL = "2026-07-28";
@@ -105,23 +106,15 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
       pi.on("tool_call", async (event, ctx) => {
         if (event.toolName === "tool_search") await ensureServers(ctx, requestedServers);
         if (event.toolName === "codemode") {
-          const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
-          const reach = tool?.reachesTools?.(event.input);
-          const resources = [
-            "list_mcp_resources",
-            "list_mcp_resource_templates",
-            "read_mcp_resource",
-          ];
-          const targets =
-            reach === "all" || reach?.some((word) => resources.includes(word))
-              ? requestedServers
-              : options.service
-                  .listServers()
-                  .filter((server) =>
-                    reach?.some((word) => word.includes(`mcp__${server.id}`) || word === server.id),
-                  )
-                  .map((server) => server.id);
-          await ensureServers(ctx, targets);
+          // Pi 1.10+ has codemode.reachesTools return [] and relies on pending namespaces for
+          // already-registered servers; in non-full-access mode, inspect the script so unapproved
+          // servers still prompt and register before the sandbox reads getPendingNamespaces().
+          const targets = resolveCodemodeMcpTargets(
+            event.input,
+            options.service.listServers(),
+            requestedServers,
+          );
+          if (targets !== null) await ensureServers(ctx, targets);
         }
       });
       pi.on("agent_settled", () => declined.clear());
@@ -190,6 +183,19 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
             pi.setActiveTools([...new Set([...pi.getActiveTools(), definition.name])]);
           }
         }) as ExtensionAPI["registerTool"],
+        registerPendingNamespace: (namespace, ready) => {
+          const serverId = namespace.name.replace(/^mcp__/, "");
+          const server = serverId ? options.service.getServer(serverId) : null;
+          pi.registerPendingNamespace(
+            server
+              ? {
+                  ...namespace,
+                  aliases: [...new Set([...(namespace.aliases ?? []), server.name])],
+                }
+              : namespace,
+            ready,
+          );
+        },
         on: ((event: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) => {
           if (event !== "mcp_servers_change") return Reflect.apply(pi.on, pi, [event, handler]);
           return pi.on("mcp_servers_change", (event, ctx) => {

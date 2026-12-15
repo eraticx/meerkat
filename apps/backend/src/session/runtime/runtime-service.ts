@@ -11,6 +11,7 @@ import { readUnloadedSessionSnapshot } from "./runtime-product-snapshot.js";
 import type { TelemetryService } from "../../telemetry/service.js";
 import { withRuntimePerformance } from "../stream/stream-performance.js";
 import { readSessionNotifications } from "./session-notifications.js";
+import { SessionOverviewStream } from "./session-overview-stream.js";
 import type { AttachmentService } from "../../attachment/service.js";
 
 /** Inspection reads SQLite directly; only explicit cancellation may load a Host for recovery. */
@@ -30,6 +31,11 @@ export class SessionRuntimeService {
    */
   public notifications(afterId?: string) {
     return readSessionNotifications(this.repository.runtime, afterId);
+  }
+
+  /** 从已确认通知水位打开全局流，省略时只跟踪新通知；不借用会话 Host。 */
+  public overview(afterId?: string): SessionOverviewStream {
+    return new SessionOverviewStream(this.repository.runtime, this.registry, afterId);
   }
 
   /** Lists registered Runs across branches using a Session-bound keyset cursor. */

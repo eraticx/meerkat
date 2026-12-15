@@ -1,6 +1,6 @@
 # Meerkat
 
-Meerkat 是基于 Pi `1.8.0` 的本地桌面 Coding Agent。React/Tauri Desktop 通过 loopback HTTP/SSE 连接本地 TypeScript Backend；Backend 直接托管 Pi `AgentSession`，Pi JSONL 是会话内容的唯一事实源。
+Meerkat 是基于 Pi `1.10.0` 的本地桌面 Coding Agent。React/Tauri Desktop 通过 loopback HTTP/SSE 连接本地 TypeScript Backend；Backend 直接托管 Pi `AgentSession`，Pi JSONL 是会话内容的唯一事实源。
 
 ## Workspace
 
@@ -87,7 +87,7 @@ pnpm typecheck
 pnpm build
 ```
 
-当前阶段不运行自动化测试。架构与实施边界见 [架构文档](docs/architecture/README.md)，Pi 官方文档快照见 [docs/pi](docs/pi/README.md)。
+当前阶段不运行自动化测试。架构与实施边界见 [架构文档](docs/architecture/README.md)，Pi 文档说明见 [Pi 文档参考](docs/architecture/pi-docs.md)。
 
 ## License
 

@@ -3,6 +3,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
   attachmentIdFromText,
   QUOTED_USER_ENTRY_TYPE,
+  quotedMessageSummary,
   quotedUserEntryDataSchema,
   type SessionTrace,
   type TraceAttributes,
@@ -137,7 +138,9 @@ export class TraceContentReader {
       );
       this.quotes.set(
         id,
-        quote.success && quote.data.targetEntryId === id ? quote.data.body : null,
+        quote.success && quote.data.targetEntryId === id
+          ? quotedMessageSummary(quote.data) || null
+          : null,
       );
     }
     return this.quotes.get(id) ?? null;

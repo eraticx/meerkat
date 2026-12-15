@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
 
-import { getSession } from "@meerkat/local-client";
 import type { SessionDisplayFrame } from "@/features/session/state/session-display-frame";
 import { useSessionStore } from "@/features/session/state/session-store";
 import { watchSessionDisplayFrames } from "./session-runtime-stream";
@@ -43,6 +42,14 @@ export function useSessionEventStream({
   refreshSnapshot: (sessionId: string) => Promise<void>;
 } {
   const stream = useRef<StreamHandle | null>(null);
+  const workspaceActive = useRef(isActive);
+
+  useEffect(() => {
+    workspaceActive.current = isActive;
+    return () => {
+      workspaceActive.current = false;
+    };
+  }, [isActive]);
 
   const disconnect = useCallback(
     (sessionId: string): void => {
@@ -58,6 +65,9 @@ export function useSessionEventStream({
 
   const connect = useCallback(
     (sessionId: string): Promise<void> => {
+      // 迟到的提交或工作区变更回调不能抢走当前会话的详情流。
+      if (!workspaceActive.current || useSessionStore.getState().selectedSessionId !== sessionId)
+        return Promise.resolve();
       if (stream.current?.sessionId === sessionId) return stream.current.ready;
       if (stream.current) disconnect(stream.current.sessionId);
       const controller = new AbortController();
@@ -119,17 +129,15 @@ export function useSessionEventStream({
     [applyFrames, disconnect, setConnected, setSessionDraft, setError],
   );
 
-  // Refresh active streams through the atomic subscribe/snapshot boundary, avoiding stale GET overwrites.
+  // 只让当前详情流的首帧建立已连接状态。后台改名由概览同步，切回时再校正详情。
   const refreshSnapshot = useCallback(
     async (sessionId: string): Promise<void> => {
-      if (stream.current?.sessionId === sessionId) {
-        disconnect(sessionId);
-        await connect(sessionId);
-      } else {
-        applyFrames(sessionId, [{ event: "snapshot", data: await getSession(sessionId) }]);
-      }
+      if (!workspaceActive.current || useSessionStore.getState().selectedSessionId !== sessionId)
+        return;
+      disconnect(sessionId);
+      await connect(sessionId);
     },
-    [applyFrames, connect, disconnect],
+    [connect, disconnect],
   );
 
   useEffect(() => {

@@ -37,6 +37,7 @@ import {
   type ForkSessionRequest,
   type ForkSessionResponse,
   type LabelSessionEntryRequest,
+  type PiSessionEntry,
   type PromptSessionRequest,
   type ReplaceSessionMessageRequest,
   type RespondSessionUiRequest,
@@ -53,7 +54,11 @@ import {
 
 import { request } from "./connection.js";
 import { readRunAcceptance } from "./run-acceptance.js";
-import { resolveSessionEntryPage } from "./session-entry-reader.js";
+import {
+  getReferencedSessionEntry,
+  inspectSessionEntryPage,
+  resolveSessionEntryPage,
+} from "./session-entry-reader.js";
 
 /** Lists the product index for every Pi Session. */
 export async function listSessions(signal?: AbortSignal): Promise<Session[]> {
@@ -158,6 +163,48 @@ export async function getTraceContent(sessionId: string, traceId: string, spanId
     `${sessionPath(sessionId)}/traces/${encodeURIComponent(traceId)}/${encodeURIComponent(spanId)}`,
   );
   return traceContentSchema.parse(await response.json());
+}
+
+/**
+ * 读取当前分支首页，优先补齐最新引用，复用同会话已加载且父链匹配的不可变正文。
+ * @param sessionId - 目标会话；known 必须来自该会话。
+ * @param known - 已缓存正文；不会修改其内容。
+ * @param signal - 切回、淘汰或失效时取消。
+ * @returns 已按分支顺序补齐的历史首页；范围、父链或叶节点不一致时拒绝整页。
+ */
+export async function getLatestSessionHistory(
+  sessionId: string,
+  known: readonly PiSessionEntry[],
+  signal: AbortSignal,
+): Promise<SessionHistory> {
+  const response = await request(sessionPath(sessionId) + "/history", { signal });
+  const { leafId, nextCursor, leadingContinuation, imageRequests, ...page } =
+    sessionHistorySchema.parse(await response.json());
+  const { entries, references, order } = inspectSessionEntryPage(sessionId, page);
+  const existing = new Map(known.map((entry) => [entry.id, entry]));
+  for (const ref of [...references].reverse()) {
+    signal.throwIfAborted();
+    const entry = existing.get(ref.id);
+    entries.set(
+      ref.id,
+      entry && entry.parentId === ref.parentId
+        ? entry
+        : await getReferencedSessionEntry(ref, signal),
+    );
+  }
+  const ordered = order.map((id, index) => {
+    const entry = entries.get(id);
+    if (
+      !entry ||
+      (index && entry.parentId !== order[index - 1]) ||
+      (!index && (entry.parentId === null) !== (nextCursor === null))
+    )
+      throw new Error("Invalid history branch.");
+    return entry;
+  });
+  if ((ordered.at(-1)?.id ?? null) !== leafId || (!ordered.length && nextCursor !== null))
+    throw new Error("Invalid history leaf.");
+  return { entries: ordered, leafId, nextCursor, leadingContinuation, imageRequests };
 }
 
 /** Reads an older branch window; before is opaque and leafId stays pinned across live appends. */

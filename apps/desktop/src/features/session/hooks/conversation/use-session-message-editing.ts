@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 
 import { replaceSessionMessage, setSessionModel } from "@meerkat/local-client";
-import type { LastUsedModel, Session } from "@meerkat/protocol";
+import {
+  hasQuotedMessageInstruction,
+  type LastUsedModel,
+  type QuotedReferenceEntry,
+  type Session,
+} from "@meerkat/protocol";
 import { useSessionStore } from "@/features/session/state/session-store";
 
 import { chatWorkspaceErrorMessage } from "@/lib/api/chat-workspace-errors";
-import { composeQuotedMessage } from "@/features/session/hooks/use-response-quotes";
+import { composeQuotedMessage, quotedPayload } from "@/features/session/hooks/use-response-quotes";
 
 interface SessionMessageEditingOptions {
   readonly sessionId: string | null;
@@ -28,7 +33,7 @@ interface SessionMessageEditingOptions {
 export function useSessionMessageEditing(options: SessionMessageEditingOptions) {
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
-  const [editQuotes, setEditQuotes] = useState<readonly string[]>([]);
+  const [editQuotes, setEditQuotes] = useState<readonly QuotedReferenceEntry[]>([]);
 
   useEffect(() => {
     setEditingEntryId(null);
@@ -39,7 +44,7 @@ export function useSessionMessageEditing(options: SessionMessageEditingOptions) 
   const startEditingMessage = (
     entryId: string,
     content: string,
-    quotes: readonly string[] = [],
+    quotes: readonly QuotedReferenceEntry[] = [],
   ): void => {
     if (options.isSessionActive || options.isMutating) return;
     setEditingEntryId(entryId);
@@ -55,13 +60,17 @@ export function useSessionMessageEditing(options: SessionMessageEditingOptions) 
 
   const submitEditedMessage = async (): Promise<void> => {
     const body = editDraft.trim();
-    const message = composeQuotedMessage(
-      body,
-      editQuotes.map((text) => ({ text })),
-    );
+    const message = composeQuotedMessage(body, editQuotes);
+    const quotedMessage = quotedPayload(body, editQuotes);
     const sessionId = options.sessionId;
     const entryId = editingEntryId;
-    if (!sessionId || !entryId || !body || options.isSessionActive || options.isMutating) {
+    if (
+      !sessionId ||
+      !entryId ||
+      !hasQuotedMessageInstruction(body, editQuotes) ||
+      options.isSessionActive ||
+      options.isMutating
+    ) {
       return;
     }
 
@@ -84,7 +93,7 @@ export function useSessionMessageEditing(options: SessionMessageEditingOptions) 
       const acceptance = await replaceSessionMessage(sessionId, {
         entryId,
         message,
-        ...(editQuotes.length > 0 ? { quotedMessage: { body, quotes: [...editQuotes] } } : {}),
+        ...(quotedMessage ? { quotedMessage } : {}),
       });
       useSessionStore.getState().rememberAcceptedRun(sessionId, acceptance.run);
       cancelEditingMessage();

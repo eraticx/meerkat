@@ -1,4 +1,4 @@
-import { attachmentIdFromText } from "@meerkat/protocol";
+import { attachmentIdFromText, quotedMessageSummary } from "@meerkat/protocol";
 import { createContext, useContext, useMemo, useState } from "react";
 import type { PiAgentMessage, PiAssistantMessage, QuotedUserMessage } from "@meerkat/protocol";
 
@@ -80,11 +80,13 @@ export function extractConversationTurns(
       if (currentTurn) {
         turns.push(currentTurn);
       }
+      const quoted = quotedMessages.get(entryId);
       currentTurn = {
         id: entryId,
         index: turns.length,
         userEntryId: entryId,
-        userPrompt: quotedMessages.get(entryId)?.body ?? extractUserText(message.content),
+        userPrompt:
+          (quoted ? quotedMessageSummary(quoted) : "") || extractUserText(message.content),
         assistantSummary: "",
       };
     } else if (message.role === "assistant") {

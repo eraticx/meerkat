@@ -73,7 +73,6 @@ export class SessionHost {
   );
   private windowReloadRequested = false;
   private workspaceReloadRequested = false;
-  private workspaceChangePending = false;
   private bindingCleanups: (() => void)[] = [];
   private appendAccepted:
     ((entry: ReturnType<SessionManager["getEntries"]>[number]) => void) | null = null;
@@ -120,9 +119,9 @@ export class SessionHost {
       runs: this.runs,
       session: () => this.session,
       traces: options.traces,
-      invalidError: () =>
-        this.invalidError ?? (this.workspaceChangePending ? new SessionBusyError() : null),
+      invalidError: () => this.invalidError,
       recoverTools: () => this.recoverTools(),
+      onBusyChange: this.notifyOverview,
       onSettled: (reconcile, wasResponse, aborted) => {
         // 尚未产生新记录的回退不持久化；已有提交则始终以数据库尾部为准。
         restoreHostLeaf(this.session, options.repository.runtime.latestEntryId(this.sessionId));
@@ -142,7 +141,9 @@ export class SessionHost {
       quotes: this.userQuoteBindings,
       agentId: () => this.metadata.agentId,
       blocked: () =>
-        this.workspaceChangePending || this.runtimeState.pending || this.disposePromise !== null,
+        this.operation.workspaceChangePending ||
+        this.runtimeState.pending ||
+        this.disposePromise !== null,
       needsRebuild: () => this.runtimeState.requested,
       rebuild: () => this.rebuildRuntime(),
       replaceRuntime: (manager) => this.rebuildRuntime(manager),
@@ -208,21 +209,11 @@ export class SessionHost {
   public async protectWorkspaceChange<T>(action: () => Promise<T>): Promise<T> {
     const state = this.snapshot();
     if (this.isBusy || state.steering.length || state.followUp.length) throw new SessionBusyError();
-    this.workspaceChangePending = true;
-    try {
-      return await action();
-    } finally {
-      this.workspaceChangePending = false;
-    }
+    return this.operation.protectWorkspaceChange(action);
   }
 
   public get isBusy(): boolean {
-    return (
-      this.workspaceChangePending ||
-      this.runtimeState.pending ||
-      this.operation.kind !== null ||
-      !this.session.isIdle
-    );
+    return this.runtimeState.pending || this.operation.isBusy;
   }
 
   /** A committed compaction or project directory addition releases the old Host after owned work drains. */
@@ -269,7 +260,7 @@ export class SessionHost {
 
   /** Starts an exclusive image reception at the intent/user append boundary. */
   public promptImage(input: ImagePromptInput): Promise<ImageAcceptance> {
-    if (this.workspaceChangePending || this.runtimeState.pending || this.disposePromise)
+    if (this.operation.workspaceChangePending || this.runtimeState.pending || this.disposePromise)
       throw new SessionBusyError();
     return this.content.promptImage(this.session, this.operation, input, {
       isInvalid: () => this.isInvalid,
@@ -539,13 +530,19 @@ export class SessionHost {
       replacement,
       invalid: this.isInvalid,
       detach: () => this.detachSession(),
+      onBusyChange: this.notifyOverview,
       initialize: (manager, publish) => this.initialize(manager, publish),
       invalidate: (message) => this.invalidate(message),
     });
   }
 
+  private readonly notifyOverview = (): void => {
+    this.options.repository.runtime.changes.overviewChanged(this.metadata.sessionId);
+  };
+
   private acceptEvent(event: AgentSessionEvent): void {
     acceptHostEvent(event, {
+      onBusyChange: this.notifyOverview,
       isInvalid: () => this.isInvalid,
       operation: this.operation,
       stream: this.stream,
@@ -576,6 +573,7 @@ export class SessionHost {
 
   private invalidate(message = "Session persistence failed; reload the persisted Session."): void {
     this.invalidError ??= new Error(message);
+    this.notifyOverview();
     if (this.session) {
       this.session.agent.clearAllQueues();
       this.session.agent.abort();

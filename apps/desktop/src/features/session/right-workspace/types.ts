@@ -9,6 +9,7 @@ import type {
   SessionPlanDocument,
 } from "@meerkat/protocol";
 
+import type { AddQuoteOptions } from "@/features/session/hooks/use-response-quotes";
 import type { SessionPlanDraft } from "@/features/session/hooks/planning/use-session-plans";
 
 /** Typed open requests: entity pages carry their ownership, ordinary pages need no fake parameters. */
@@ -50,7 +51,7 @@ export interface RightWorkspaceContext {
     readonly startingPlanId: string | null;
     readonly disabled: boolean;
     readonly quoteDisabled: boolean;
-    readonly onAddQuote: (text: string) => void;
+    readonly onAddQuote: (text: string, options?: AddQuoteOptions) => void;
     readonly onSave: (
       planId: string,
       value: SaveSessionPlanRequest,

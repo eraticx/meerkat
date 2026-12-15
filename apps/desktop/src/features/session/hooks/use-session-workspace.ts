@@ -117,8 +117,8 @@ export function useSessionWorkspace(isActive: boolean) {
   } = useChatDrafts(selectedSessionId, projectId, setError);
 
   const view = selectedSessionId ? (views[selectedSessionId] ?? null) : null;
-  useSessionNotifications({ isChatActive: isActive, isLoading, sessions, projects });
-  const activeSessionIds = useSessionRuntimeStatus(isActive);
+  const receiveNotifications = useSessionNotifications(isActive);
+  const activeSessionIds = useSessionRuntimeStatus(receiveNotifications, setError);
   const pendingMessages = usePendingUserMessages(selectedSessionId, projectId, views);
   const {
     pendingUserMessages,

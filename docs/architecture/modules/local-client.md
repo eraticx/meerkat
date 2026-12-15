@@ -16,7 +16,9 @@
 
 prompt、replace、steer、follow-up 和计划实施返回 RunAcceptance；continue 和图片回执包含真实 RunHandle。客户端校验回执及 Session 归属，写请求不自动重试。`deleteQueuedSessionMessage()` 使用快照或 `queue` 帧中的消息 ID 逐条撤回。
 
-`runtime-event-stream.ts` 提供 `streamRuntimeEvents()` / `watchRuntimeEvents()`，以 Session 记录 ID 或指定 Run 的 seq 续读；预览、live 和快照不作为已提交事件。初始无游标快照建立基线，重连保留最后已交付的 committed 游标。响应头确认 runtime-v1；握手、格式、游标或身份校验失败直接报错。解码器限制 SSE 块大小，并核对契约、SSE ID 与作用域。
+`runtime-event-stream.ts` 提供 `streamRuntimeEvents()` / `watchRuntimeEvents()`，以 Session 记录 ID 或指定 Run 的 seq 续读；预览、live 和快照不作为已提交事件。初始无游标快照建立基线，重连保留最后已交付的 committed 游标。不传协议选择参数，旧版本响应头仅用于兼容。响应类型、首帧、格式、游标或身份校验失败直接报错。解码器限制 SSE 块大小，并核对契约、SSE ID 与作用域。
+
+`watchSessionOverview()` 按通知 Store 已确认的扫描水位订阅全局概览，检查分批顺序、基线和通知页水位。网络断开按上限退避，格式错误立即报告。`getLatestSessionHistory()` 省略历史翻页参数，按会话内的条目与父节点身份复用正文，从新到旧补齐缺失引用并验证分支和页边界。
 
 `session-entry-reader.ts` 提供精确 `getSessionEntry()`、无 I/O 的 `inspectSessionEntryPage()` 及所选页正文补齐 `resolveSessionEntryPage()`。原生页共享 16 KiB 单条内联阈值及 512 KiB 原生正文/引用预算，大条目保留 entryReferences/entryOrder；读取分片核对 Session/Entry/record、总字节长度、连续偏移和最终父身份。普通 GET、历史及 Run 快照/正文顺序补齐所选引用后返回完整 entries；持久流原样返回引用，调用方可独立调度正文读取。Desktop 使用该能力避免等待正文才消费新 token。完整正文仍需对应内存，分片不是整体已加载历史的硬内存上限。
 

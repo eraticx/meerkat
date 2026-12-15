@@ -51,6 +51,27 @@ export class SessionModelRuntime {
   }
 
   /**
+   * Resolves human-readable model identity for the system prompt's `model` section, replacing
+   * Meerkat's internal configuration UUIDs with the configured external model ID and provider name.
+   * @param providerId - Internal provider configuration ID on `session.model.provider`.
+   * @param modelId - Internal model configuration ID on `session.model.id`.
+   * @returns External `{ id, name, provider }` metadata, or null when the configuration is missing.
+   */
+  public resolvePromptModelIdentity(
+    providerId: string,
+    modelId: string,
+  ): { readonly id: string; readonly name: string; readonly provider: string } | null {
+    const provider = this.models.listProviders().find((candidate) => candidate.id === providerId);
+    const configured = provider?.models.find((candidate) => candidate.id === modelId);
+    if (!provider || !configured) return null;
+    return {
+      id: configured.modelId,
+      name: configured.label,
+      provider: provider.name,
+    };
+  }
+
+  /**
    * Resolves a task-local quick model without registering it or recording a Session choice.
    * @param associated - Optional Session model used by title tasks before last-used fallback.
    * @returns A captured client for direct auxiliary streaming, or null when unavailable.

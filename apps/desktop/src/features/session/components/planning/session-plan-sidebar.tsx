@@ -10,6 +10,7 @@ import type {
 import { MarkdownContent } from "@/components/chat/markdown-content";
 import { Button } from "@/components/ui/button";
 import { chatWorkspaceErrorMessage } from "@/lib/api/chat-workspace-errors";
+import type { AddQuoteOptions } from "@/features/session/hooks/use-response-quotes";
 import type { SessionPlanDraft } from "@/features/session/hooks/planning/use-session-plans";
 import { t, useTranslation } from "@/lib/i18n";
 import { ResponseSelectionMenu } from "@/features/session/components/conversation/response-selection-menu";
@@ -49,7 +50,7 @@ export function SessionPlanSidebar({
   readonly drafts: Map<string, SessionPlanDraft>;
   readonly disabled: boolean;
   readonly quoteDisabled: boolean;
-  readonly onAddQuote: (text: string) => void;
+  readonly onAddQuote: (text: string, options?: AddQuoteOptions) => void;
   readonly onSave: (planId: string, value: SaveSessionPlanRequest) => Promise<SessionPlanDocument>;
   readonly onExecute: (planId: string, revision: string) => Promise<boolean>;
   readonly onClose: () => void;

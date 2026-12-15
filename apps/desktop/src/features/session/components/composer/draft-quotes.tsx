@@ -8,7 +8,10 @@ import { t, useLocaleStore } from "@/lib/i18n";
 export function DraftQuotes({ workspace }: { readonly workspace: SessionWorkspace }) {
   useLocaleStore((state) => state.locale);
   if (workspace.quotes.length === 0) return null;
-  const totalLength = workspace.quotes.reduce((sum, quote) => sum + quote.text.length, 0);
+  const totalLength = workspace.quotes.reduce(
+    (sum, quote) => sum + quote.text.length + (quote.comment?.length ?? 0),
+    0,
+  );
   return (
     <div className="mb-2 min-w-0 border-b border-border/40 pb-2">
       <div className="max-h-36 space-y-1 overflow-y-auto">
@@ -42,6 +45,7 @@ function DraftQuoteRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const preview = quote.text.replace(/\s+/g, " ").slice(0, 80);
+  const commentPreview = quote.comment?.replace(/\s+/g, " ").slice(0, 120);
   return (
     <div className="min-w-0 border-l-2 border-primary/40 bg-muted/30 px-2 py-1.5">
       <div className="flex min-w-0 items-center gap-1.5 text-xs">
@@ -74,12 +78,30 @@ function DraftQuoteRow({
           <X className="size-3.5" />
         </button>
       </div>
+      {!expanded && commentPreview ? (
+        <div className="mt-1 flex min-w-0 items-baseline gap-1.5 pl-5 text-xs">
+          <span className="shrink-0 font-medium text-primary/80">{t("批注")}</span>
+          <span className="min-w-0 flex-1 truncate text-foreground" data-locale-skip>
+            {commentPreview}
+          </span>
+        </div>
+      ) : null}
       {expanded ? (
-        <div
-          className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words pl-5 text-xs leading-5 text-foreground"
-          data-locale-skip
-        >
-          {quote.text}
+        <div className="mt-1 space-y-1.5 pl-5 text-xs leading-5">
+          <div
+            className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground"
+            data-locale-skip
+          >
+            {quote.text}
+          </div>
+          {quote.comment ? (
+            <div className="rounded-md bg-background/70 px-2 py-1 text-foreground">
+              <span className="mr-1.5 font-medium text-primary/80">{t("批注")}</span>
+              <span className="whitespace-pre-wrap break-words" data-locale-skip>
+                {quote.comment}
+              </span>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

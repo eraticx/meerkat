@@ -4,7 +4,7 @@
 
 ## Pi wire
 
-`pi-wire.ts` 为锁定的 Pi `1.8.0` 维护 JSON-safe schema：Session Header/Entry/Tree、Message/content/Usage、`JsonAgentSessionEvent` 与 RPC Extension UI。
+`pi-wire.ts` 为锁定的 Pi `1.10.0` 维护 JSON-safe schema：Session Header/Entry/Tree、Message/content/Usage、`JsonAgentSessionEvent` 与 RPC Extension UI。
 
 ToolCall 保留可选 `argumentsError`，表示模型参数未形成有效 JSON 对象；Usage 保留可选 `imageOutput`（图片输出 token 拆分数）与 `cost.totalFromProvider`（总费用由提供商实际报告，缺失时仍按目录估算处理）；BashExecutionMessage 保留可选 `fullOutputError`（截断输出未能保存临时文件时的原因）。
 
@@ -13,6 +13,8 @@ ToolCall 保留可选 `argumentsError`，表示模型参数未形成有效 JSON 
 Pi 包入口不导出 `toJsonEvent()`，Backend 的唯一 serializer 逐字段复现该版本 JSON/RPC 转换。Protocol 不重命名 token 字段，也不添加 event ID、revision 或 Session ID。
 
 ## 产品契约
+
+`session-overview.ts` 定义跨会话概览帧：初始分批 `overview.snapshot`、按会话更新的 `overview.changed`、删除信号 `overview.removed` 以及复用 `SessionNotificationPage` 的 `notifications.page`。`archived` 包括所属项目归档；`invalidatedAt` 是让旧预取失效的提交记录 ID。概览不包含消息正文、工具输入或 Pi 事件。通知扫描水位、会话记录 ID 和 Run 序号各自独立。
 
 产品字段限于 Session 与 Project/Agent/permission/sort order 的关联、附件元数据、HTTP 错误、transport snapshot 和 OpenTelemetry Trace。它们不写入 Pi Message/Event。
 

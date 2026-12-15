@@ -1,8 +1,12 @@
 import { runtimeStreamFrameSchema, type RuntimeStreamFrame } from "@meerkat/protocol";
 import { MeerkatApiError, request } from "./connection.js";
 
-// Native and draft pages each use a 512 KiB budget; product metadata and previews share this bounded frame.
-const BLOCK_CHAR_LIMIT = 4 * 1024 * 1024;
+import {
+  backoff,
+  invalidStream,
+  InvalidRuntimeStreamError,
+  readEventBlocks,
+} from "./event-stream.js";
 
 export interface RuntimeStreamOptions {
   /** Omit for Session record IDs; provide a Run identity for Run-local sequences. */
@@ -19,7 +23,7 @@ export async function* streamRuntimeEvents(
 ): AsyncGenerator<RuntimeStreamFrame, void, void> {
   const base = `/api/sessions/${encodeURIComponent(sessionId)}`;
   const runScoped = options.runId !== undefined;
-  const query = new URLSearchParams(runScoped ? {} : { protocol: "runtime-v1" });
+  const query = new URLSearchParams();
   if (options.after !== undefined) query.set(runScoped ? "afterSeq" : "afterId", options.after);
   const suffix = query.toString();
   const path =
@@ -30,10 +34,12 @@ export async function* streamRuntimeEvents(
     signal: options.signal,
     headers: { accept: "text/event-stream" },
   });
-  if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream"))
-    throw invalidStream();
-  if (response.headers.get("x-meerkat-runtime-protocol") !== "runtime-v1") {
-    await response.body.cancel();
+  if (
+    !response.body ||
+    response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==
+      "text/event-stream"
+  ) {
+    await response.body?.cancel();
     throw invalidStream();
   }
   let initial = true;
@@ -117,81 +123,13 @@ export async function* decodeRuntimeEventStream(
   stream: ReadableStream<Uint8Array>,
   runScoped: boolean,
 ): AsyncGenerator<RuntimeStreamFrame, void, void> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let pending = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      pending = (pending + decoder.decode(value, { stream: !done })).replaceAll("\r\n", "\n");
-      let boundary: number;
-      while ((boundary = pending.indexOf("\n\n")) >= 0) {
-        if (boundary > BLOCK_CHAR_LIMIT) throw invalidStream();
-        const block = pending.slice(0, boundary);
-        pending = pending.slice(boundary + 2);
-        const frame = parseBlock(block, runScoped);
-        if (frame) yield frame;
-      }
-      if (pending.length > BLOCK_CHAR_LIMIT) throw invalidStream();
-      if (done) {
-        if (pending.trim() && !pending.split("\n").every((line) => !line || line.startsWith(":")))
-          throw invalidStream();
-        break;
-      }
-    }
-  } finally {
-    try {
-      await reader.cancel();
-    } catch {
-      /* Abort or Backend disconnect already closed the body. */
-    }
-    reader.releaseLock();
-  }
-}
-
-function parseBlock(block: string, runScoped: boolean): RuntimeStreamFrame | null {
-  let event: string | undefined;
-  let cursor: string | undefined;
-  const data: string[] = [];
-  for (const line of block.split("\n")) {
-    if (!line || line.startsWith(":")) continue;
-    const colon = line.indexOf(":");
-    const field = colon < 0 ? line : line.slice(0, colon);
-    const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
-    if (field === "event") event = value;
-    else if (field === "id") cursor = value;
-    else if (field === "data") data.push(value);
-  }
-  if (!event && !data.length && cursor === undefined) return null;
-  try {
-    const frame = runtimeStreamFrameSchema.parse({
-      event,
-      data: JSON.parse(data.join("\n")) as unknown,
-    });
+  for await (const { event, data, id } of readEventBlocks(stream)) {
+    const result = runtimeStreamFrameSchema.safeParse({ event, data });
+    if (!result.success) throw invalidStream();
+    const frame = result.data;
     const expected =
       frame.event === "committed" ? (runScoped ? frame.data.seq : frame.data.id) : undefined;
-    if (cursor !== expected || expected === null) throw invalidStream();
-    return frame;
-  } catch {
-    throw invalidStream();
+    if (id !== expected || expected === null) throw invalidStream();
+    yield frame;
   }
-}
-
-class InvalidRuntimeStreamError extends MeerkatApiError {}
-
-function invalidStream(): InvalidRuntimeStreamError {
-  return new InvalidRuntimeStreamError("INTERNAL_ERROR", "Backend 返回了无效的持久事件流。");
-}
-
-function backoff(milliseconds: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const finish = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, milliseconds);
-    signal.addEventListener("abort", finish, { once: true });
-  });
 }

@@ -12,6 +12,7 @@ import type { SessionRunLifecycle } from "../execution/run-lifecycle.js";
 import { eventFailureStage } from "../execution/run-failure.js";
 
 interface HostEventOptions {
+  onBusyChange: () => void;
   isInvalid: () => boolean;
   operation: HostOperation;
   stream: SessionStreamHub;
@@ -67,6 +68,16 @@ export function reconcileHostMode(entry: SessionEntry, reconcile: () => void): v
 /** Publishes Pi runtime events after the Host's durable boundaries and updates derived image progress. */
 export function acceptHostEvent(event: AgentSessionEvent, options: HostEventOptions): void {
   if (options.isInvalid()) return;
+  // Pi 可能独立进入压缩或自动重试，不能只依赖 Run 的持久终态。
+  if (
+    event.type === "agent_start" ||
+    event.type === "agent_settled" ||
+    event.type === "compaction_start" ||
+    event.type === "compaction_end" ||
+    event.type === "auto_retry_start" ||
+    event.type === "auto_retry_end"
+  )
+    options.onBusyChange();
   try {
     options.runs.acceptEvent(event);
     publishHostEvent(event, options);

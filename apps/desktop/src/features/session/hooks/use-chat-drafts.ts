@@ -122,29 +122,35 @@ export function useChatDrafts(
     }
   }, []);
 
-  /** 冻结并立即清空当前输入；上传未完成或正在等待受理时返回 null。 */
-  const beginSubmission = useCallback((): ChatDraftSubmission | null => {
-    const record = records.current.get(key);
-    if (!record?.text.trim() || record.isUploading || record.isSending) return null;
-    const text = record.text;
-    const attachments = [...record.attachments];
-    record.text = "";
-    record.attachments = [];
-    record.isSending = true;
-    publish(record);
-    let finished = false;
-    return {
-      text,
-      attachments,
-      finish: () => {
-        if (finished) return;
-        finished = true;
-        if (records.current.get(record.key) !== record) return;
-        record.isSending = false;
-        publish(record);
-      },
-    };
-  }, [key, publish]);
+  /** 冻结并立即清空当前输入；上传未完成或正在等待受理时返回 null，支持带批注引用时允许空正文提交。 */
+  const beginSubmission = useCallback(
+    (options?: { readonly allowEmptyText?: boolean }): ChatDraftSubmission | null => {
+      const existing = records.current.get(key);
+      if (existing && (existing.isUploading || existing.isSending)) return null;
+      if (!options?.allowEmptyText && !existing?.text.trim()) return null;
+      const record = existing ?? getOrCreate(key);
+      if (!record) return null;
+      const text = record.text;
+      const attachments = [...record.attachments];
+      record.text = "";
+      record.attachments = [];
+      record.isSending = true;
+      publish(record);
+      let finished = false;
+      return {
+        text,
+        attachments,
+        finish: () => {
+          if (finished) return;
+          finished = true;
+          if (records.current.get(record.key) !== record) return;
+          record.isSending = false;
+          publish(record);
+        },
+      };
+    },
+    [getOrCreate, key, publish],
+  );
 
   /** 上传回写发起操作的草稿；部分失败仍保留成功项，删除后的成功上传只释放暂存文件。 */
   const addAttachments = useCallback(

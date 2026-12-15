@@ -48,6 +48,8 @@ import { readJsonBody } from "./read-json-body.js";
 import { writeJson } from "./http-response.js";
 import type { SessionService } from "../session/service.js";
 import { handleSessionRuntimeRequest } from "./session-runtime-http.js";
+import { writeEventStream } from "./event-stream-response.js";
+import { encodeOverviewFrame } from "../session/runtime/session-overview-stream.js";
 
 /** Handles Session CRUD, Pi operations, Snapshot/Tree/Entries and SSE. */
 export async function handleSessionRequest(
@@ -61,6 +63,19 @@ export async function handleSessionRequest(
       response,
       200,
       imageModelsResponseSchema.parse({ models: sessions.images.imageModels() }),
+    );
+    return true;
+  }
+  if (url.pathname === "/api/sessions/overview-events" && request.method === "GET") {
+    const after = runtimeCursorSchema
+      .optional()
+      .safeParse(url.searchParams.get("afterId") ?? undefined);
+    if (!after.success) throw new ApiServiceError("EVENT_CURSOR_INVALID", "通知游标无效。");
+    await writeEventStream(
+      sessions.runtime.overview(after.data),
+      request,
+      response,
+      encodeOverviewFrame,
     );
     return true;
   }

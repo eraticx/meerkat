@@ -156,6 +156,7 @@ async function startBackend(sessionToken: string | null): Promise<void> {
     storage.paths.projectWorkspaceDirectory,
     storage.paths.worktreesDirectory,
     storage.paths.videoProjectsDirectory,
+    (projectId) => sessionRepository.projectVisibilityChanged(projectId),
   );
   await projectService.initializeWorkspaces();
   const workspaceService = new WorkspaceService(
