@@ -212,13 +212,14 @@ export function MessageRow({
                   <span className="block">{t("重新发送将保留原图片参数和来源。")}</span>
                 </p>
               ) : null}
+              {/* 自然行高避免 WebKit 从第二行起将光标拉伸到额外行距。 */}
               <textarea
                 autoFocus
                 rows={3}
                 value={editDraft}
                 disabled={isMutating}
                 aria-label={t("编辑消息内容")}
-                className="max-h-48 min-h-20 w-full resize-none bg-transparent px-1 py-1 text-sm leading-6 outline-none select-text disabled:opacity-60"
+                className="max-h-48 min-h-20 w-full resize-none bg-transparent px-1 py-1 text-sm leading-[normal] outline-none select-text disabled:opacity-60"
                 onChange={(event) => onEditDraftChange(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
