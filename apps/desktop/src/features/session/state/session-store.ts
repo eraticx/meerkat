@@ -2,6 +2,7 @@ import { buildSessionBranch, collectEntryTools, type SessionToolView } from "./s
 export { buildSessionBranch } from "./session-entry-state";
 export type { SessionToolView } from "./session-entry-state";
 import { create } from "zustand";
+import { emptyView, overviewActions, projectOverview } from "./session-overview-state";
 import {
   applyExtensionUi,
   questionnaireDraftFor,
@@ -32,6 +33,7 @@ import type {
   SessionPlan,
   SessionPerformance,
   SessionHistory,
+  SessionOverview,
   SessionTaskGroup,
   LeadingContinuation,
   ImageRequestState,
@@ -39,7 +41,6 @@ import type {
 } from "@meerkat/protocol";
 import type { SessionDisplayFrame } from "./session-display-frame";
 import {
-  createRuntimeViewState,
   reduceRuntimeView,
   toolsFromSessionState,
   viewFromSnapshot,
@@ -54,7 +55,9 @@ import {
 export { MAX_RETAINED_SESSION_VIEWS };
 
 export interface SessionView extends SessionUiState, SessionRuntimeViewState, SessionPlanState {
-  /** 是否已收到历史快照；运行状态轮询创建的空视图不代表对话已加载。 */
+  /** 后台有新内容或离开时尚未收尾；前台快照及完整预取会清除此标记。 */
+  readonly historyStale?: boolean;
+  /** 是否已收到历史快照；概览创建的空视图不代表对话已加载。 */
   readonly hasSnapshot: boolean;
   /** Product request states include no-tool outcomes, independent of assistant prose. */
   readonly imageRequests: readonly ImageRequestState[];
@@ -84,7 +87,8 @@ export interface SessionView extends SessionUiState, SessionRuntimeViewState, Se
   readonly isConnected: boolean;
 }
 
-interface SessionState {
+/** 桌面会话列表、可回收的显示视图及对应变更入口。 */
+export interface SessionState {
   sessions: Session[];
   selectedSessionId: string | null;
   views: Readonly<Record<string, SessionView>>;
@@ -103,10 +107,13 @@ interface SessionState {
   acceptPlanExecution: (sessionId: string, planId: string, revision: string) => void;
   /** Remembers bounded metadata from an explicitly opened or saved document; never stores Markdown here. */
   rememberPlan: (sessionId: string, plan: SessionPlan) => void;
-  /** 同步列表中的运行状态；跳过已连接会话，避免覆盖实时事件。 */
-  syncActiveSessions: (activeSessionIds: readonly string[]) => void;
-  /** 仅合并列表名称；请求期间名称已变化或当前会话已连接时忽略，不改变顺序和归属。 */
-  syncSessionNames: (sessions: readonly Session[], previousSessions: readonly Session[]) => void;
+  /** 独立于 HTTP 列表的概览；迟到的初始化结果复用最新名称和忙闲状态。 */
+  overview: ReadonlyMap<string, SessionOverview>;
+  setOverview: (overview: ReadonlyMap<string, SessionOverview>) => void;
+  /** 标记后台完成；仅更新仍在缓存中的视图。 */
+  markHistoryStale: (sessionId: string) => void;
+  /** 仅在仍持有请求开始时的同一后台视图时，原子接收完整历史首页。 */
+  applyPrefetchedHistory: (sessionId: string, expected: SessionView, page: SessionHistory) => void;
   clearExtensionNotice: (sessionId: string, requestId: string) => void;
   clearTitleGenerationError: (sessionId: string) => void;
   clearExtensionErrors: (sessionId: string) => void;
@@ -123,43 +130,10 @@ interface SessionState {
   applyFrames: (sessionId: string, frames: readonly SessionDisplayFrame[]) => void;
 }
 
-const emptyView = (): SessionView => ({
-  ...createRuntimeViewState(),
-  hasSnapshot: false,
-  plans: [],
-  planPage: null,
-  currentPlanId: null,
-  planExecutions: [],
-  imageRequests: [],
-  entries: [],
-  currentTaskGroup: null,
-  historyCursor: null,
-  historyLeafId: null,
-  historyEntryId: null,
-  leadingContinuation: null,
-  leafId: null,
-  streamingMessage: null,
-  performance: null,
-  cacheHitPercentage: null,
-  mode: "normal",
-  steering: [],
-  followUp: [],
-  tools: {},
-  pendingUiRequest: null,
-  questionnaireDraft: null,
-  titleGenerationError: null,
-  extensionErrors: [],
-  extensionNotices: [],
-  extensionStatuses: {},
-  extensionWidgets: {},
-  extensionTitle: null,
-  isActive: false,
-  isConnected: false,
-});
-
 /** Pi-native Session state; durable content is always replaced from Backend snapshots. */
 export const useSessionStore = create<SessionState>()((set) => ({
   sessions: [],
+  overview: new Map(),
   selectedSessionId: null,
   views: {},
   recentViewIds: [],
@@ -174,7 +148,7 @@ export const useSessionStore = create<SessionState>()((set) => ({
         state.selectedSessionId,
         emptyView,
       );
-      return { sessions, views, recentViewIds };
+      return { ...projectOverview(sessions, views, state.overview), recentViewIds };
     }),
   prependHistory: (sessionId, cursor, page) =>
     set((state) => {
@@ -255,9 +229,24 @@ export const useSessionStore = create<SessionState>()((set) => ({
     }),
   setConnected: (sessionId, isConnected) =>
     set((state) => {
+      const previous = state.views[sessionId];
+      if (!previous && !isConnected) return state;
+      const view = previous ?? emptyView();
       const updated: Record<string, SessionView> = {
         ...state.views,
-        [sessionId]: { ...(state.views[sessionId] ?? emptyView()), isConnected },
+        [sessionId]: {
+          ...view,
+          isConnected,
+          historyStale: Boolean(
+            view.historyStale ||
+            (!isConnected &&
+              view.hasSnapshot &&
+              (view.isActive ||
+                view.streamingMessage ||
+                view.pendingBodyIds.length ||
+                view.pendingLeafId)),
+          ),
+        },
       };
       const recentViewIds = isConnected
         ? touchRecentViews(state.recentViewIds, sessionId)
@@ -265,7 +254,7 @@ export const useSessionStore = create<SessionState>()((set) => ({
       const views = isConnected
         ? updated
         : pruneSessionViews(updated, recentViewIds, state.selectedSessionId, emptyView);
-      return { views, recentViewIds };
+      return { ...projectOverview(state.sessions, views, state.overview), recentViewIds };
     }),
   setActive: (sessionId, isActive) =>
     set((state) => ({
@@ -283,40 +272,7 @@ export const useSessionStore = create<SessionState>()((set) => ({
       },
     }));
   },
-  syncActiveSessions: (activeSessionIds) =>
-    set((state) => {
-      const activeIds = new Set(activeSessionIds);
-      let views: Record<string, SessionView> | null = null;
-      for (const { sessionId } of state.sessions) {
-        const view = state.views[sessionId];
-        if (view?.isConnected) continue;
-        const isActive = activeIds.has(sessionId);
-        if ((view?.isActive ?? false) === isActive) continue;
-        views ??= { ...state.views };
-        views[sessionId] = { ...(view ?? emptyView()), isActive };
-      }
-      return views ? { views } : state;
-    }),
-  syncSessionNames: (sessions, previousSessions) =>
-    set((state) => {
-      const names = new Map(sessions.map(({ sessionId, name }) => [sessionId, name]));
-      const previous = new Map(previousSessions.map(({ sessionId, name }) => [sessionId, name]));
-      let changed = false;
-      const next = state.sessions.map((session) => {
-        const name = names.get(session.sessionId);
-        if (
-          name === undefined ||
-          name === session.name ||
-          previous.get(session.sessionId) !== session.name ||
-          (state.selectedSessionId === session.sessionId &&
-            state.views[session.sessionId]?.isConnected)
-        )
-          return session;
-        changed = true;
-        return { ...session, name };
-      });
-      return changed ? { sessions: next } : state;
-    }),
+  ...overviewActions(set),
   clearExtensionNotice: (sessionId, requestId) =>
     set((state) => {
       const view = state.views[sessionId];

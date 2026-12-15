@@ -92,9 +92,13 @@ export class SessionRegistry {
 
   /** 返回内存中有效且仍在运行的会话 ID，不加载文件或创建 Host。 */
   public listActiveSessionIds(): string[] {
-    return [...this.hosts]
-      .filter(([, host]) => !host.isInvalid && host.isBusy)
-      .map(([sessionId]) => sessionId);
+    return [...this.hosts.keys()].filter((id) => this.isActive(id));
+  }
+
+  /** 只检查已登记且有效的 Host；概览和 HTTP 状态使用相同的忙闲语义。 */
+  public isActive(sessionId: string): boolean {
+    const host = this.hosts.get(sessionId);
+    return Boolean(host && !host.isInvalid && host.isBusy);
   }
 
   /** Loads and repairs an indexed Session once, sharing concurrent callers. */
@@ -234,6 +238,7 @@ export class SessionRegistry {
         throw new Error("Session registry is closed.");
       }
       this.hosts.set(metadata.sessionId, host);
+      this.dependencies.repository.runtime.changes.overviewChanged(metadata.sessionId);
       return host;
     })();
     this.loading.set(metadata.sessionId, loading);
@@ -251,6 +256,7 @@ export class SessionRegistry {
     const host = this.hosts.get(sessionId);
     if (!host) return;
     this.hosts.delete(sessionId);
+    this.dependencies.repository.runtime.changes.overviewChanged(sessionId);
     this.idleSince.delete(sessionId);
     const unloading = host.dispose().finally(() => this.unloading.delete(sessionId));
     this.unloading.set(sessionId, unloading);
@@ -316,6 +322,7 @@ export class SessionRegistry {
       throw new Error("Session registry is closed.");
     }
     this.hosts.set(sessionId, host);
+    this.dependencies.repository.runtime.changes.overviewChanged(sessionId);
     return host;
   }
 

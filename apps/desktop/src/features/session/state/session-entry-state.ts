@@ -89,6 +89,20 @@ export interface MergedSnapshotHistory {
   readonly imageRequests: readonly ImageRequestState[];
 }
 
+const MAX_MERGED_SNAPSHOT_ENTRIES = 200;
+
+/** 预取与详情快照共用分支和分页边界，不需要伪造会话运行状态。 */
+type HistoryWindow = Pick<
+  SessionSnapshot,
+  | "entries"
+  | "entryOrder"
+  | "entryReferences"
+  | "leafId"
+  | "historyCursor"
+  | "leadingContinuation"
+  | "imageRequests"
+>;
+
 /**
  * 合并新快照与同会话已有渲染视图：
  * 1) 复用与 `entryReferences` 同 `(id, parentId)` 的不可变正文，避免重连断链；
@@ -98,10 +112,8 @@ export interface MergedSnapshotHistory {
  * @param previous - 同一会话当前内存中的渲染视图，首次加载时为 `undefined`。
  * @returns 合并后的条目列表、安全叶节点、未补齐引用队列与分页元数据。
  */
-const MAX_MERGED_SNAPSHOT_ENTRIES = 200;
-
 export function mergeSnapshotHistory(
-  snapshot: SessionSnapshot,
+  snapshot: HistoryWindow,
   previous: SessionView | undefined,
 ): MergedSnapshotHistory {
   const previousById = new Map((previous?.entries ?? []).map((entry) => [entry.id, entry]));

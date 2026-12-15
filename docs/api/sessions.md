@@ -11,7 +11,10 @@ DELETE /api/sessions/:sessionId
 
 GET    /api/sessions/:sessionId/entries?since=<entryId>&limit=100
 GET    /api/sessions/:sessionId/entries/:entryId?offset=0
-GET    /api/sessions/:sessionId/history?before=<entryId>&leafId=<leafId>
+GET    /api/sessions/overview-events[?afterId=<notificationCursor>]
+GET    /api/sessions/runtime-status
+GET    /api/sessions/notifications[?afterId=<notificationCursor>]
+GET    /api/sessions/:sessionId/history[?before=<cursor>&leafId=<leafId>]
 GET    /api/sessions/:sessionId/tree
 GET    /api/sessions/:sessionId/events
 GET    /api/sessions/:sessionId/runs?cursor=...&limit=20
@@ -106,11 +109,23 @@ Run 详情返回 `{ run, latestRecordId, latestEventSeq, previews, draft, entrie
 
 Agent 工具策略、命令权限、MCP 或模型提供商配置生效后，Host 主动撤销未分发许可、取消未决审批并保存原因；已批准记录保留原人工决定。权限模式/Agent 关联变化也撤销旧许可。旧运行时不能继续分发，下一次新请求在空闲边界重建。工具注册替换定点撤销该工具的等待；准备、审批决定及分发还会复核当前工具与工作目录授权。
 
+## 全局概览 SSE
+
+`GET /api/sessions/overview-events` 使用 `Accept: text/event-stream`，不需要版本参数或版本响应头。先登记监听，固定通知基线并发送摘要，之后推送变化和通知。各帧使用 SSE 的 `event` 和 JSON `data`，不带 SSE `id`。
+
+- `overview.snapshot`：`{ index, done, notificationCursor, sessions }`，从第 0 批递增，每批最多 100 个会话，按 64 KiB 预算分批。每项为 `{ sessionId, name, isActive, archived }`；忙闲按有效 Host 判断，归档包括项目归档。首批记录通知起点，`done=true` 时整体应用摘要；断线丢弃未完成的摘要。
+- `overview.changed`：单个会话的最新摘要。可选 `invalidatedAt` 为新 Run、重开、非成功终态或分支替换的提交 ID，使此前的历史预取失效。`overview.removed` 仅携带 `{ sessionId }`。
+- `notifications.page`：`{ notifications, cursor, hasMore }`，每页至多 100 条，按记录 ID 排序。仅包含未归档会话的成功回复和仍有效的待作答提问。无 `afterId` 或水位超前时从当前基线开始；重连传已消费的扫描水位，积压自动续页。该水位独立于会话详情的 `afterId` 和 Run 的 `afterSeq`。
+
+原运行状态和通知查询接口仍可用。读取 `GET /api/sessions/:sessionId/history` 时省略两个分页参数可取得当前分支首页，不加载新的 Host；读取更早内容时传回不透明游标和固定叶节点。
+
 ## 持久事件 JSON 分页
 
 对会话 `/events?afterId=0` 或 Run `/runs/:runId/events?afterSeq=0` 显式发送 `Accept: application/json`，返回 `{ events, nextCursor }`。每页默认 100、最大 256 条，并限制事件 data 正文字节为 512 KiB；只返回公开白名单事件，排除 Pi 原生记录和升级内部关联。游标是无损十进制字符串，0 表示从头；会话使用库内记录 ID，Run 使用自己的 seq，不能混用 Pi Entry ID。
 
-Run 与会话 `/events` 均以 `Accept: text/event-stream` 订阅当前持久协议。响应以 `X-Meerkat-Runtime-Protocol: runtime-v1` 确认协议，并对跨 Origin 客户端暴露该响应头。Desktop 和 CLI 均使用该协议，协议校验失败直接报错。
+## 会话和 Run 详情 SSE
+
+通过 `Accept: text/event-stream` 订阅会话 `/events` 或 Run `/runs/:runId/events`，按需带 `afterId` 或 `afterSeq`。新 Desktop 和 CLI 不传 `protocol`，按响应类型、首帧、事件结构、归属和游标校验，协议错误直接报告。后端容忍旧参数并继续返回跨 Origin 可读的 `X-Meerkat-Runtime-Protocol: runtime-v1`，仅用于兼容旧客户端。
 
 持久流首帧为 `run_snapshot` 或 `session_snapshot`，后者包含 `sessionId`、`activeRun`、`latestRecordId`、活动 Run 的 draft 首页、有界 `previews` 和可选产品 `product: SessionSnapshot`。当前 Backend 始终提供 product；有效 Host 使用已有投影，无 Host 时直接读取 SQLite 历史、计划元数据和页内图片投影，不恢复执行器；必要的活动祖先身份在同一快照中复用。随后发送 `committed`、`preview` 和 `live`；仅 `committed` 带 SSE `id:`，Run 使用 seq，会话使用记录 ID。`live` 保存产品状态、扩展 UI/错误及 Pi 非文本进度，携带关联水位 atRecordId，不推进游标；工具进度包络携带真实 Run、内部调用 ID 和 messageId，指向明确声明 Assistant，不使用 message_update 复制完整正文。原生追加使用 `live.frame.event=entry_reference` 携带精确正文引用，现代流不重复转发完整 message_end 或 tool_execution_end；原生追加在完整序列化之前交给引用发布器。`Last-Event-ID` 或 `afterSeq/afterId` 可以续读；两者同时给出时必须相同。未给游标从首帧快照水位开始追尾，显式 `0` 从头回放。显式游标模式仍发送当前控制快照；客户端不能用早于快照水位的回放事件覆盖较新的当前状态。
 

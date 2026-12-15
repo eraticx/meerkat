@@ -16,6 +16,8 @@ SessionHost 直接调用 `pi-coding-agent`，包层不提供 Session facade。Ba
 
 Host 显式注册并默认激活原生 Codemode，固定 `mode: "on"`、`models: false`，保留普通工具直接调用。QuickJS 和 worker 由 Pi 首次执行脚本时加载。Codemode 与 `tool_search` 的顶层调用顺序执行，脚本内部仍可并行调用允许并发的工具。图片父工具 generate_images 通过 Pi executeTool 串行调用 deferred 的 generate_image，父子分别授权，普通工具调用无需图片创作页面请求。
 
+`SessionOverviewStream` 在读取基线前订阅跨会话提交、删除及忙闲和元数据变化。它只查询会话标题、归档状态和已登记 Host 的忙闲状态；压缩、工作区切换、运行时重建与卸载也会触发重算。后台会话无需详情订阅或新建 Host。成功完成或等待作答会唤醒通知分页，沿用现有归档、问题有效性和水位规则。慢连接合并同一会话的变化，超过 2,048 个待处理会话时断开，客户端重建概览并补读通知。
+
 持久产品快照、图片详情/历史窗口和计划正文读取支持未加载 Host 的会话。`native-queries.ts` 提供结构身份，计划当前选择与图片投影复用必要祖先证明。`plan-page.ts` 为持久传输提供计划元数据首页；每页最多 64 个文档候选、64 个首尾修订和 64 个祖先，异常修订通过签名游标续读。游标固定 Session、水位、叶子及下一祖先，按首次有效记录输出计划，不先构建全部计划再截页。每条元数据在进入 JavaScript 前限制为 4 KiB，完整原生正文不因此修改。普通 state 仅在计划/接受版本投影变化时重发首页，currentPlanId 继续独立同步。图片 cold reader 按请求/调用身份取得事实并复用产品投影；fork 结果在目标 Session 核对消费链及合法 Assistant 尾部。上述读取不恢复执行器或修改导航；写计划、实施及新图片输入仍走 Host 生命周期和互斥。
 
 `plan-execution-status.ts` 只校验目标计划版本是否已在固定分支接受；run_event_data_record_idx 先按 Session/类型/计划定位候选，再过滤正文版本，有候选时每页最多核对 64 个结构祖先，并仅读取最多 4 KiB 的实施详情，不读取隐藏指令正文。目录与目标证明使用带明确查询身份的签名游标，不能互换，均不创建 Host。Desktop 不自动读完整目录，点击实施才完成目标证明；POST 仍在 Host 互斥和正文版本校验后接受，读取结果不是执行许可。

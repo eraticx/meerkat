@@ -74,6 +74,7 @@ export class ProjectService {
     private readonly workspaceDirectory: string,
     worktreesDirectory: string,
     private readonly videoProjectsDirectory: string,
+    private readonly onProjectVisibilityChanged: (projectId: string) => void,
   ) {
     this.repository = new ProjectRepository(database);
     this.worktrees = new ProjectWorktreeService(database, this.repository, worktreesDirectory);
@@ -318,8 +319,10 @@ export class ProjectService {
    * @throws {ProjectNotFoundError} When the project was removed.
    */
   public async setArchived(projectId: string, archived: boolean): Promise<Project> {
-    const updated = this.repository.update({ ...this.getProject(projectId), archived });
+    const previous = this.getProject(projectId);
+    const updated = this.repository.update({ ...previous, archived });
     if (!updated) throw new ProjectNotFoundError();
+    if (updated.archived !== previous.archived) this.onProjectVisibilityChanged(projectId);
     return updated;
   }
 

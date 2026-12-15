@@ -11,6 +11,18 @@ export class RunEventPublisher {
   private readonly sessionPreviews = new Map<string, Set<PreviewListener>>();
   private readonly live = new Map<string, Set<(frame: RuntimeLiveFrame) => void>>();
   private readonly deleted = new Set<(sessionId: string) => void>();
+  private readonly overview = new Set<(sessionId: string) => void>();
+
+  /** 监听可能影响导航的忙闲或元数据变化；返回幂等的解除函数。 */
+  public onOverview(listener: (sessionId: string) => void): () => void {
+    this.overview.add(listener);
+    return () => this.overview.delete(listener);
+  }
+
+  /** 仅唤醒概览订阅者重读指定会话，不构建详情投影或推进持久游标。 */
+  public overviewChanged(sessionId: string): void {
+    notify(this.overview, sessionId);
+  }
 
   /** Registers a commit notification listener and returns its idempotent release. */
   public onEvents(listener: EventListener, sessionId?: string): () => void {
@@ -80,6 +92,7 @@ export class RunEventPublisher {
     this.sessionPreviews.clear();
     this.live.clear();
     this.deleted.clear();
+    this.overview.clear();
   }
 }
 

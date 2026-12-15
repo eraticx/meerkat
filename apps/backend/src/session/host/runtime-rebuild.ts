@@ -16,6 +16,7 @@ interface RuntimeRebuildOptions {
   readonly invalid: boolean;
   readonly replacement: SessionManager | undefined;
   readonly detach: () => void;
+  readonly onBusyChange: () => void;
   readonly initialize: (manager: SessionManager, publish: boolean) => Promise<void>;
   readonly invalidate: (message: string) => void;
 }
@@ -46,6 +47,7 @@ export async function rebuildSessionRuntime(
     throw new SessionBusyError();
   state.requested = false;
   state.pending = true;
+  options.onBusyChange();
   const manager = replacement ?? session.sessionManager;
   if (replacement) {
     state.model ??= session.model;
@@ -62,5 +64,6 @@ export async function rebuildSessionRuntime(
     throw error;
   } finally {
     state.pending = false;
+    options.onBusyChange();
   }
 }

@@ -10,7 +10,7 @@ export function useSessionTitle(
 ) {
   const clearTitleGenerationError = useSessionStore((state) => state.clearTitleGenerationError);
 
-  /** 通过 Pi 修改指定会话标题，成功后读取权威快照，失败显示现有错误信息。 */
+  /** 通过 Pi 修改指定会话标题，成功后刷新当前详情，后台会话由概览同步，失败显示现有错误信息。 */
   const rename = async (sessionId: string, name: string): Promise<void> => {
     try {
       await setSessionName(sessionId, name);

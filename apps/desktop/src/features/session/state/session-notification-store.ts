@@ -12,7 +12,7 @@ interface SessionNotificationState {
     page: SessionNotificationPage,
     visibleSessionId: string | null,
   ) => SessionNotification[];
-  /** 点击或查看会话时清零，并记录已读时间以忽略轮询途中到达的旧通知。 */
+  /** 点击或查看会话时清零，并记录已读时间以忽略重连时补发的旧通知。 */
   markRead: (sessionId: string) => void;
   /** 移除已删除、归档或所属项目归档的会话标记。 */
   retainSessions: (sessionIds: ReadonlySet<string>) => void;

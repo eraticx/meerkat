@@ -22,6 +22,7 @@ export {
   getSession,
   getSessionEntries,
   getSessionHistory,
+  getLatestSessionHistory,
   getTraceContent,
   getSessionTree,
   labelSessionEntry,
@@ -48,4 +49,5 @@ export * from "./session-tasks.js";
 export * from "./session-runtime.js";
 export * from "./session-compaction.js";
 export * from "./session-notifications.js";
+export * from "./session-overview.js";
 export * from "./runtime-event-stream.js";

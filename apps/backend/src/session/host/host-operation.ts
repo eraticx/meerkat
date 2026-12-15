@@ -39,6 +39,8 @@ interface HostOperationOptions {
   traces: TelemetryService;
   invalidError: () => Error | null;
   recoverTools: () => void;
+  /** 操作持锁和释放都可能改变忙闲状态，包括没有 Run 事件的操作。 */
+  onBusyChange: () => void;
   /** 收尾完成后通知 Host，并提供 Pi 或用户请求的取消状态。 */
   onSettled: (reconcile: boolean, wasResponse: boolean, aborted: boolean) => void;
 }
@@ -53,7 +55,32 @@ export class HostOperation {
   private firstFailure: ObservedRunFailure | null = null;
   private readonly cleanupFailures: ObservedRunFailure[] = [];
 
+  private changingWorkspace = false;
+
   public constructor(private readonly options: HostOperationOptions) {}
+
+  /** 切换目录时，消息入队和重建入口也需要检查这把锁。 */
+  public get workspaceChangePending(): boolean {
+    return this.changingWorkspace;
+  }
+
+  /** 普通操作、目录变更和 Pi 内部工作都占用当前会话；运行时重建由 Host 另行检查。 */
+  public get isBusy(): boolean {
+    return this.changingWorkspace || this.kind !== null || !this.options.session().isIdle;
+  }
+
+  /** Host 确认队列为空后执行保存，成功或抛错都释放保护并通知概览。 */
+  public async protectWorkspaceChange<T>(action: () => Promise<T>): Promise<T> {
+    if (this.isBusy) throw new SessionBusyError();
+    this.changingWorkspace = true;
+    try {
+      this.options.onBusyChange();
+      return await action();
+    } finally {
+      this.changingWorkspace = false;
+      this.options.onBusyChange();
+    }
+  }
 
   /** 为当前会话模型流挂接逐次调用计时；辅助请求不参与统计，返回函数恢复原模型流。 */
   public observeModelCalls(): () => void {
@@ -171,7 +198,7 @@ export class HostOperation {
     reconcile = true,
   ): Promise<T> {
     const session = this.options.session();
-    if (this.kind || !session.isIdle) throw new SessionBusyError();
+    if (this.isBusy) throw new SessionBusyError();
     const invalid = this.options.invalidError();
     if (invalid) throw invalid;
     const response = kind === "prompt" || kind === "continue" ? new ResponseOperation() : null;
@@ -180,6 +207,7 @@ export class HostOperation {
     this.firstFailure = null;
     this.cleanupFailures.length = 0;
     this.kind = kind;
+    this.options.onBusyChange();
     this.response = response;
     this.modelCalls = response ? new ModelCallMonitor() : null;
     this.trace = new TraceCollector(
@@ -280,6 +308,7 @@ export class HostOperation {
       this.cleanupFailures.length = 0;
       this.trace = null;
       this.kind = null;
+      this.options.onBusyChange();
       this.response = null;
       this.modelCalls = null;
       this.settle(response, reconcile, context, hostRejected);
