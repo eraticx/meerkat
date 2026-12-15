@@ -2,22 +2,31 @@ import { createHmac } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
-  getVideoProviderAdapter,
   VideoProviderError,
   type VideoProviderClient,
+  type VideoPreparedRequest,
+  type VideoResultSource,
   type VideoTaskHandle,
   type VideoTaskObservation,
 } from "@meerkat/model-providers";
 import {
   MAX_GENERATED_VIDEO_BYTES,
+  isVideoModelEndpoint,
+  resolveCanvasVideoParameters,
+  type CanvasExecutionModelSnapshot,
   type CanvasExecutionResultCode,
   type CanvasModelSnapshot,
   type CanvasVideoGeneration,
   type CanvasVideoProgress,
+  type VideoPixelSize,
 } from "@meerkat/protocol";
+import type { PhotonImage } from "@silvia-odwyer/photon-node";
 
 import type { ModelProviderService } from "../model/configure.js";
-import { describeConfiguredVideoModel } from "../model/video-configuration.js";
+import {
+  describeConfiguredVideoModel,
+  videoAdapterForEndpoint,
+} from "../model/video-configuration.js";
 import { isValidMp4 } from "../project/video-asset-store.js";
 import { ApiServiceError } from "../server/errors.js";
 import { readCanvasImage } from "./content.js";
@@ -30,9 +39,13 @@ export const CANVAS_VIDEO_OBSERVATION_MS = 30 * 60_000;
 const QUERY_RETRY_DELAYS = [5_000, 10_000, 20_000, 40_000, 60_000];
 const DOWNLOAD_RETRY_DELAYS = [2_000, 4_000];
 
-/** 返回给画布执行层的单次准备句柄。请求体和凭证只在本进程内持有。 */
+/** 单次提交句柄仅暴露模型和本次请求的诊断字段，正文与凭证留在服务内部。 */
 export interface PreparedCanvasVideoCall {
   readonly model: CanvasModelSnapshot;
+  readonly requestKind: VideoPreparedRequest["kind"];
+  readonly durationSeconds: number;
+  readonly size: VideoPixelSize | undefined;
+  readonly hasFirstFrame: boolean;
 }
 
 interface VideoConnection {
@@ -56,7 +69,7 @@ type VideoObservationResult =
 export class CanvasVideoModelService {
   private readonly prepared = new WeakMap<
     PreparedCanvasVideoCall,
-    { body: string; connection: VideoConnection }
+    { request: VideoPreparedRequest; connection: VideoConnection }
   >();
 
   public constructor(private readonly providers: ModelProviderService) {}
@@ -76,8 +89,14 @@ export class CanvasVideoModelService {
       modelConfigId: selection.modelConfigId,
     });
     const specification = describeCanvasVideoModel(provider, configured);
-    if (!specification || !provider.videoProvider || !provider.credential.apiKey)
+    if (
+      !specification ||
+      !isVideoModelEndpoint(configured.endpointType) ||
+      !provider.credential.apiKey
+    )
       throw new ApiServiceError("MODEL_NOT_FOUND", "所选配置不是可用的视频模型。");
+    const output = resolveCanvasVideoParameters(parameters, specification, firstFrameId !== null);
+    if (output.issue) throw new ApiServiceError("INVALID_REQUEST", output.issue);
 
     const prompt = generation.prompt.trim();
     const maxPromptCharacters = specification.maxPromptCharacters;
@@ -109,34 +128,38 @@ export class CanvasVideoModelService {
           "INVALID_REQUEST",
           `首帧宽高比须在 ${bounds.min}–${bounds.max} 之间。`,
         );
-      firstFrame = data;
+      firstFrame = output.size ? await fitVideoFirstFrame(data, dimensions, output.size) : data;
     }
-    const adapter = getVideoProviderAdapter(provider.videoProvider);
+    const adapter = videoAdapterForEndpoint(configured.endpointType);
     const profileId = specification.modelId === model.modelId ? undefined : specification.modelId;
     try {
-      const body = adapter.prepareRequest({
+      const request = adapter.prepareRequest({
         modelId: model.modelId,
         profileId,
         prompt,
-        ...(parameters.durationSeconds !== undefined
-          ? { durationSeconds: parameters.durationSeconds }
-          : {}),
-        ...(parameters.resolution !== undefined ? { resolution: parameters.resolution } : {}),
+        format: specification.format,
+        durationSeconds: output.durationSeconds,
+        ...(output.size ? { size: output.size } : {}),
+        ...(output.resolution ? { resolution: output.resolution } : {}),
+        ...(output.aspectRatio ? { aspectRatio: output.aspectRatio } : {}),
         ...(firstFrame
           ? { operation: "first-frame-to-video", firstFrame }
-          : {
-              operation: "text-to-video",
-              ...(parameters.aspectRatio ? { aspectRatio: parameters.aspectRatio } : {}),
-            }),
+          : { operation: "text-to-video" }),
       });
       const client = adapter.createClient({
         baseURL: provider.credential.baseURL,
         apiKey: provider.credential.apiKey,
         profileId,
       });
-      const prepared = Object.freeze({ model });
+      const prepared = Object.freeze({
+        model,
+        requestKind: request.kind,
+        durationSeconds: output.durationSeconds,
+        size: output.size,
+        hasFirstFrame: firstFrame !== undefined,
+      });
       this.prepared.set(prepared, {
-        body,
+        request,
         connection: videoConnection(client, model.modelId, provider.credential.apiKey, profileId),
       });
       return prepared;
@@ -155,33 +178,34 @@ export class CanvasVideoModelService {
     const call = this.prepared.get(prepared);
     if (!call) throw new VideoProviderError("INVALID_REQUEST");
     this.prepared.delete(prepared);
-    const handle = await call.connection.client.submit(call.body, signal);
+    const handle = await call.connection.client.submit(call.request, signal);
     return {
       connection: call.connection,
       receipt: { ...handle, connectionFingerprint: call.connection.connectionFingerprint },
     };
   }
 
-  /** 用稳定配置 ID 和连接指纹校验续查连接。任一身份不符时保留原执行的未知结论。 */
+  /** 恢复原视频任务，仅在历史端点、当前模型和连接指纹全部匹配时返回续查句柄。 */
   public restore(
-    model: CanvasModelSnapshot,
+    model: CanvasExecutionModelSnapshot,
     receipt: CanvasStoredVideoTask,
   ): CanvasVideoTask | null {
     const provider = this.providers.getProvider(model.providerId);
     const configured = provider?.models.find((item) => item.id === model.modelConfigId);
     if (
-      !provider?.videoProvider ||
+      provider?.type !== "video" ||
       !provider.credential.apiKey ||
       !configured ||
+      !isVideoModelEndpoint(configured.endpointType) ||
       configured.endpointType !== model.endpointType ||
       configured.modelId !== model.modelId
     )
       return null;
-    const specification = describeConfiguredVideoModel(provider.videoProvider, configured);
+    const specification = describeConfiguredVideoModel(configured);
     if (!specification) return null;
     const profileId = specification.modelId === model.modelId ? undefined : specification.modelId;
     try {
-      const adapter = getVideoProviderAdapter(provider.videoProvider);
+      const adapter = videoAdapterForEndpoint(configured.endpointType);
       const client = adapter.createClient({
         baseURL: provider.credential.baseURL,
         apiKey: provider.credential.apiKey,
@@ -231,7 +255,13 @@ export class CanvasVideoModelService {
         return { status: "failed", code: "CALL_FAILED", message: "视频服务报告生成失败。" };
       if (observation.status === "succeeded") {
         await onProgress({ status: "downloading", percent: 100 });
-        return this.download(client, observation.downloadUrl, deadlineAt, signal, shutdown);
+        return this.download(
+          client,
+          { handle, url: observation.downloadUrl },
+          deadlineAt,
+          signal,
+          shutdown,
+        );
       }
       await onProgress({ status: observation.status, percent: observation.progress });
       await waitWithinDeadline(client.pollIntervalMs, deadlineAt, signal);
@@ -241,23 +271,21 @@ export class CanvasVideoModelService {
 
   private async download(
     client: VideoProviderClient,
-    url: string | null,
+    source: VideoResultSource,
     deadlineAt: number,
     signal: AbortSignal,
     shutdown: AbortSignal,
   ): Promise<VideoObservationResult> {
-    if (url) {
-      for (let attempt = 0; !signal.aborted; attempt++) {
-        try {
-          const data = await client.download(url, MAX_GENERATED_VIDEO_BYTES, signal);
-          return isValidMp4(data)
-            ? { status: "completed", data }
-            : { status: "failed", code: "INVALID_OUTPUT", message: "视频服务返回的 MP4 无效。" };
-        } catch (error) {
-          const delay = retryDelay(error, DOWNLOAD_RETRY_DELAYS[attempt]);
-          if (delay === undefined || signal.aborted) break;
-          await waitWithinDeadline(delay, deadlineAt, signal);
-        }
+    for (let attempt = 0; !signal.aborted; attempt++) {
+      try {
+        const data = await client.download(source, MAX_GENERATED_VIDEO_BYTES, signal);
+        return isValidMp4(data)
+          ? { status: "completed", data }
+          : { status: "failed", code: "INVALID_OUTPUT", message: "视频服务返回的 MP4 无效。" };
+      } catch (error) {
+        const delay = retryDelay(error, DOWNLOAD_RETRY_DELAYS[attempt]);
+        if (delay === undefined || signal.aborted) break;
+        await waitWithinDeadline(delay, deadlineAt, signal);
       }
     }
     if (shutdown.aborted) return { status: "interrupted" };
@@ -266,6 +294,56 @@ export class CanvasVideoModelService {
       code: "RESULT_DOWNLOAD_FAILED",
       message: "视频已生成，下载结果失败。",
     };
+  }
+}
+
+/**
+ * 将已校验的 PNG 居中适配到标准尺寸，生成本次请求专用的字节。
+ * @param source 原 PNG 字节。
+ * @param dimensions 已从原图读取的宽高。
+ * @param size 模型配置允许的目标尺寸。
+ * @returns 尺寸相同时的原字节，或居中裁切、等比缩放后的 PNG。
+ * @throws {ApiServiceError} 无法解码或生成目标 PNG 时拒绝提交。
+ */
+async function fitVideoFirstFrame(
+  source: Buffer,
+  { width, height }: { width: number; height: number },
+  size: VideoPixelSize,
+): Promise<Buffer> {
+  if (size === `${width}x${height}`) return source;
+
+  const [widthText, heightText] = size.split("x");
+  const targetWidth = Number(widthText);
+  const targetHeight = Number(heightText);
+  const cropWidth = Math.min(width, Math.round((height * targetWidth) / targetHeight));
+  const cropHeight = Math.min(height, Math.round((width * targetHeight) / targetWidth));
+  const left = Math.floor((width - cropWidth) / 2);
+  const top = Math.floor((height - cropHeight) / 2);
+
+  let original: PhotonImage | undefined;
+  let cropped: PhotonImage | undefined;
+  let scaled: PhotonImage | undefined;
+  try {
+    const photon = await import("@silvia-odwyer/photon-node");
+    original = photon.PhotonImage.new_from_byteslice(source);
+    if (cropWidth !== width || cropHeight !== height)
+      cropped = photon.crop(original, left, top, left + cropWidth, top + cropHeight);
+    scaled = photon.resize(
+      cropped ?? original,
+      targetWidth,
+      targetHeight,
+      photon.SamplingFilter.CatmullRom,
+    );
+    return Buffer.from(scaled.get_bytes());
+  } catch {
+    throw new ApiServiceError(
+      "INVALID_REQUEST",
+      "首帧无法自动适配输出尺寸，请选择另一张 PNG 图片。",
+    );
+  } finally {
+    scaled?.free();
+    cropped?.free();
+    original?.free();
   }
 }
 

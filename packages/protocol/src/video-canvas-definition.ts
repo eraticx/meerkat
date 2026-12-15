@@ -1,13 +1,10 @@
 import { z } from "zod";
 import { imageMediaTypeSchema } from "./attachments.js";
 import { compactUuidSchema } from "./uuid.js";
-import {
-  canvasImageGenerationSchema,
-  canvasModelSnapshotSchema,
-  canvasVideoGenerationSchema,
-} from "./video-canvas.js";
+import { canvasImageGenerationSchema, canvasVideoGenerationSchema } from "./video-canvas.js";
 import { videoAssetSchema } from "./video-assets.js";
 import {
+  canvasExecutionModelSnapshotSchema,
   canvasExecutionResultSchema,
   canvasExecutionSummarySchema,
 } from "./video-canvas-execution.js";
@@ -217,7 +214,7 @@ export type CanvasImageQuery = z.infer<typeof canvasImageQuerySchema>;
 export const canvasMediaGroupSchema = z
   .object({
     executionId: compactUuidSchema,
-    model: canvasModelSnapshotSchema,
+    model: canvasExecutionModelSnapshotSchema,
     results: z.array(canvasExecutionResultSchema),
   })
   .strict();

@@ -9,7 +9,7 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import type { CanvasDocument } from "../hooks/use-canvas-document";
 import type { CanvasExecutionView } from "../hooks/use-canvas-execution";
-import { addCanvasReference } from "../state/draft";
+import { applyCanvasPromptWithReference, removeCanvasReferences } from "../state/draft";
 import { canvasImageGenerationIssue } from "../state/generation";
 import { canvasStatusLabels } from "./execution-status";
 import { CanvasImageParameters } from "./image-parameters";
@@ -17,6 +17,7 @@ import { CanvasPromptEditor } from "./prompt-editor";
 
 /** 渲染节点的创作草稿，提供提示词编辑、参数配置与纯图标提交按钮。 */
 export function CanvasNodeComposer({
+  projectId,
   node,
   document,
   execution,
@@ -25,6 +26,7 @@ export function CanvasNodeComposer({
   onSettings,
   onHistory,
 }: {
+  readonly projectId: string;
   readonly node: CanvasImageNode;
   readonly document: CanvasDocument;
   readonly execution: CanvasExecutionView;
@@ -85,18 +87,26 @@ export function CanvasNodeComposer({
     >
       {generation ? (
         <CanvasPromptEditor
+          projectId={projectId}
           prompt={generation.prompt}
           definition={document.draft}
           nodeId={node.nodeId}
           disabled={disabled}
-          inputsOpen={settingsOpen}
+          maxInputImages={model?.limits.maxInputImages ?? null}
+          currentImages={document.workflow?.currentImages ?? {}}
+          referenceImages={document.workflow?.referenceImages ?? {}}
+          lockedReferenceIds={document.workflow?.lockedReferenceIds ?? []}
           onChange={(prompt) => changeGeneration({ ...generation, prompt })}
-          onMention={(source) =>
+          onInsertReference={(source, referenceId, prompt) =>
             document.change((definition) =>
-              addCanvasReference(definition, node.nodeId, source, true),
+              applyCanvasPromptWithReference(definition, node.nodeId, source, referenceId, prompt),
             )
           }
-          onManageInputs={onSettings}
+          onRemoveReference={(referenceId) =>
+            document.change((definition) =>
+              removeCanvasReferences(definition, new Set([referenceId])),
+            )
+          }
         />
       ) : null}
       <div className="flex flex-wrap items-end gap-2">

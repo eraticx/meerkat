@@ -275,7 +275,7 @@ export function adjacentChip(
 }
 
 /** 读取文本节点指定字符的渲染矩形（兼容 UTF-16 代理对），用于判断是否与标签同行。 */
-function charRect(textNode: Text, index: number): DOMRect | null {
+export function charRect(textNode: Text, index: number): DOMRect | null {
   const code = textNode.data.charCodeAt(index);
   let start = index;
   let end = index + 1;
@@ -460,6 +460,42 @@ export function readPrompt(editor: HTMLElement): CanvasPrompt {
   return { segments };
 }
 
+/** 构造单枚不可编辑的引用标签 DOM，供整段重绘与光标处插入复用。 */
+export function createReferenceChip(
+  document: Document,
+  referenceId: string,
+  title: string,
+  disabled: boolean,
+): HTMLSpanElement {
+  const label = `@${title}`;
+  // 外层使用 inline-block（避免 WebKit 对 contentEditable="false" 的 inline-flex 产生光标定位异常），
+  // 内层保留 flex 排版以支持长标题省略与移除按钮对齐。
+  const chip = document.createElement("span");
+  chip.dataset["referenceId"] = referenceId;
+  chip.contentEditable = "false";
+  chip.className = "mx-0.5 inline-block max-w-full align-baseline";
+  chip.title = label;
+
+  const body = document.createElement("span");
+  body.className =
+    "flex max-w-full items-center gap-1 rounded-md bg-primary/10 px-1.5 text-xs leading-5 text-primary";
+
+  const caption = document.createElement("span");
+  caption.className = "min-w-0 truncate";
+  caption.textContent = label;
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.disabled = disabled;
+  remove.className =
+    "size-4 shrink-0 rounded-sm text-center leading-4 after:content-['×'] focus-visible:ring-2 focus-visible:ring-ring/40 enabled:cursor-pointer enabled:hover:bg-primary/15 disabled:opacity-50";
+  remove.setAttribute("aria-label", `移除此处 ${label} 提及`);
+  remove.title = "移除此处提及";
+  body.append(caption, remove);
+  chip.append(body);
+  return chip;
+}
+
 /** 仅将草稿中的引用渲染成独立标签，文字和节点标题均以纯文本写入。 */
 export function writePrompt(
   editor: HTMLElement,
@@ -474,33 +510,14 @@ export function writePrompt(
       if (segment.text) content.append(segment.text);
       continue;
     }
-    const label = `@${labels.get(segment.referenceId) ?? "已失效引用"}`;
-    // 外层使用 inline-block（避免 WebKit 对 contentEditable="false" 的 inline-flex 产生光标定位异常），
-    // 内层保留 flex 排版以支持长标题省略与移除按钮对齐。
-    const chip = document.createElement("span");
-    chip.dataset["referenceId"] = segment.referenceId;
-    chip.contentEditable = "false";
-    chip.className = "mx-0.5 inline-block max-w-full align-baseline";
-    chip.title = label;
-
-    const body = document.createElement("span");
-    body.className =
-      "flex max-w-full items-center gap-1 rounded-md bg-primary/10 px-1.5 text-xs leading-5 text-primary";
-
-    const caption = document.createElement("span");
-    caption.className = "min-w-0 truncate";
-    caption.textContent = label;
-
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.disabled = disabled;
-    remove.className =
-      "size-4 shrink-0 rounded-sm text-center leading-4 after:content-['×'] focus-visible:ring-2 focus-visible:ring-ring/40 enabled:cursor-pointer enabled:hover:bg-primary/15 disabled:opacity-50";
-    remove.setAttribute("aria-label", `移除此处 ${label} 提及`);
-    remove.title = "移除此处提及";
-    body.append(caption, remove);
-    chip.append(body);
-    content.append(chip);
+    content.append(
+      createReferenceChip(
+        document,
+        segment.referenceId,
+        labels.get(segment.referenceId) ?? "已失效引用",
+        disabled,
+      ),
+    );
   }
   // 末尾存在真实换行时补 br，让最后的空白行可见且可放置光标。
   if (content.lastChild instanceof Text && content.lastChild.data.endsWith("\n"))

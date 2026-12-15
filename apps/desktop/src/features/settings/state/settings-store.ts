@@ -12,6 +12,7 @@ import type {
   ModelProviderModel,
   ModelReference,
   QuickModelSettings,
+  UnavailableModelProvider,
 } from "@meerkat/protocol";
 
 import { resolveStateUpdate, type StateUpdate } from "@/lib/store-utils";
@@ -42,6 +43,11 @@ export interface DeletingModelState {
   readonly model: ModelProviderModel;
 }
 
+/** 删除确认使用所选条目的配置类型和身份。 */
+export type DeletingProviderState =
+  | { readonly kind: "configured"; readonly provider: ModelProvider }
+  | { readonly kind: "unavailable"; readonly provider: UnavailableModelProvider };
+
 export type McpServerFormState =
   { readonly kind: "create" } | { readonly kind: "edit"; readonly server: McpServerDetail } | null;
 
@@ -56,12 +62,13 @@ interface AgentSettingsState {
 
 interface ModelSettingsState {
   providers: ModelProvider[];
+  unavailableProviders: UnavailableModelProvider[];
   quick: ModelReference | null;
   selectedProviderId: string | null;
   providerFormState: ProviderFormState;
   modelFormState: ModelFormState;
   deletingModel: DeletingModelState | null;
-  deletingProvider: ModelProvider | null;
+  deletingProvider: DeletingProviderState | null;
   catalogs: Readonly<Record<string, ListModelProviderModelCardsResponse>>;
   availableModels: Readonly<Record<string, readonly ModelProviderAvailableModel[]>>;
   isLoading: boolean;
@@ -169,6 +176,7 @@ const initialAgentState = (): AgentSettingsState => ({
 
 const initialModelState = (): ModelSettingsState => ({
   providers: [],
+  unavailableProviders: [],
   quick: null,
   selectedProviderId: null,
   providerFormState: null,

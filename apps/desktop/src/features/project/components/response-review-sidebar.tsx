@@ -46,6 +46,7 @@ export function ResponseReviewSidebar({
     (operation) => operation.additions === null && operation.deletions === null,
   );
 
+  if (!active) return null;
   return (
     <>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">

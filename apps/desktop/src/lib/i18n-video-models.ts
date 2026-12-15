@@ -8,16 +8,27 @@ export const videoModelMessages = {
     en: "The first-frame image determines the aspect ratio.",
     "zh-CN": "首帧画幅由输入图决定。",
   },
-  "填写视频 API 根地址，例如 https://api.example.com/v1。": {
-    en: "Enter the video API root, e.g. https://api.example.com/v1.",
-    "zh-CN": "填写视频 API 根地址，例如 https://api.example.com/v1。",
+  "填写 HTTPS 根地址并保留版本前缀。添加模型时可选择视频端点。": {
+    en: "Enter the HTTPS API root with its version prefix. Choose the video endpoint when adding a model.",
+    "zh-CN": "填写 HTTPS 根地址并保留版本前缀。添加模型时可选择视频端点。",
   },
-  "填写视频 API 根地址，保留版本和代理前缀。例如 {url}。": {
-    en: "Enter the video API base URL with its version and proxy prefix, for example {url}.",
-    "zh-CN": "填写视频 API 根地址，保留版本和代理前缀。例如 {url}。",
+  "标准尺寸（seconds + size）": {
+    en: "Pixel size (seconds + size)",
+    "zh-CN": "标准尺寸（seconds + size）",
   },
-  "视频生成模型仅需配置模型 ID 和启用状态。": {
-    en: "Video models only require a model ID and enabled status.",
-    "zh-CN": "视频生成模型仅需配置模型 ID 和启用状态。",
+  "时长（秒）": { en: "Duration (seconds)", "zh-CN": "时长（秒）" },
+  输出尺寸: { en: "Output size", "zh-CN": "输出尺寸" },
+  "默认{option}": { en: "Default {option}", "zh-CN": "默认{option}" },
+  "首帧会自动适配所选输出尺寸。": {
+    en: "The first frame is automatically fitted to the selected output size.",
+    "zh-CN": "首帧会自动适配所选输出尺寸。",
+  },
+  "视频服务商需要有效的 HTTPS API 地址和 API Key。": {
+    en: "Video providers require a valid HTTPS API URL and an API key.",
+    "zh-CN": "视频服务商需要有效的 HTTPS API 地址和 API Key。",
+  },
+  "请为接口模型 ID 选择 MiniMax H3 内置规格。": {
+    en: "Choose a MiniMax H3 preset for this API model ID.",
+    "zh-CN": "请为接口模型 ID 选择 MiniMax H3 内置规格。",
   },
 };

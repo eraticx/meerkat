@@ -1,108 +1,181 @@
-import { useState, type FormEvent } from "react";
-import { LoaderCircle } from "lucide-react";
+import {
+  videoOperationSchema,
+  videoPixelSizeSchema,
+  type VideoModelPreset,
+  type VideoOptions,
+} from "@meerkat/protocol";
 
-import type { ModelProviderModel, VideoModelPreset } from "@meerkat/protocol";
+import { t } from "@/lib/i18n";
 
-import { Button } from "@/components/ui/button";
-import { t, useLocaleStore } from "@/lib/i18n";
+const selectClassName =
+  "h-9 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-60";
+const seconds = Array.from({ length: 30 }, (_, index) => index + 1);
 
-import type { ModelFormValues } from "./model-form";
-
-const fieldClassName =
-  "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-60";
-
-interface VideoModelFormProps {
-  readonly model: Pick<ModelProviderModel, "modelId" | "videoProfileId" | "enabled"> | null;
-  readonly initialModelId?: string | undefined;
-  readonly presets: readonly VideoModelPreset[];
-  readonly isSaving: boolean;
-  readonly onCancel: () => void;
-  readonly onSubmit: (values: ModelFormValues) => void;
+/** 编辑 OpenAI Videos 的操作、时长和固定像素尺寸。 */
+export function VideoOptionsFields({
+  options,
+  disabled,
+  onChange,
+}: {
+  readonly options: VideoOptions;
+  readonly disabled: boolean;
+  readonly onChange: (options: VideoOptions) => void;
+}) {
+  return (
+    <fieldset className="space-y-4 text-sm" disabled={disabled}>
+      <p className="text-xs text-muted-foreground">{t("标准尺寸（seconds + size）")}</p>
+      <fieldset className="space-y-1.5">
+        <legend>{t("模型能力")}</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {videoOperationSchema.options.map((operation) => {
+            const checked = options.operations.includes(operation);
+            return (
+              <label key={operation} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={checked}
+                  disabled={checked && options.operations.length === 1}
+                  onChange={() =>
+                    onChange({
+                      ...options,
+                      operations: checked
+                        ? options.operations.filter((item) => item !== operation)
+                        : [...options.operations, operation],
+                    })
+                  }
+                />
+                {t(operation === "text-to-video" ? "文生视频" : "PNG首帧")}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <VideoChoices
+        label={t("时长（秒）")}
+        values={seconds}
+        selected={options.durations}
+        initial={options.defaultDuration}
+        onChange={(durations, defaultDuration) =>
+          onChange({ ...options, durations, defaultDuration })
+        }
+      />
+      <VideoChoices
+        label={t("输出尺寸")}
+        values={videoPixelSizeSchema.options}
+        selected={options.sizes}
+        initial={options.defaultSize}
+        onChange={(sizes, defaultSize) => onChange({ ...options, sizes, defaultSize })}
+      />
+      {options.operations.includes("first-frame-to-video") ? (
+        <p className="text-xs text-muted-foreground">{t("首帧会自动适配所选输出尺寸。")}</p>
+      ) : null}
+    </fieldset>
+  );
 }
 
-/** 编辑发送给服务商的模型 ID，并展示所用的内置规格。 */
-export function VideoModelForm({
-  model,
-  initialModelId,
-  presets,
-  isSaving,
-  onCancel,
-  onSubmit,
-}: VideoModelFormProps) {
-  useLocaleStore((state) => state.locale);
-  const initialId = model?.modelId ?? initialModelId ?? presets[0]?.modelId ?? "";
-  const [inputId, setInputId] = useState(initialId);
-  const [profileId, setProfileId] = useState(
-    model?.videoProfileId ??
-      presets.find((preset) => preset.modelId === initialId)?.modelId ??
-      presets[0]?.modelId ??
-      "",
-  );
-  const modelId = inputId.trim();
-  const preset = presets.find((candidate) => candidate.modelId === profileId);
-  if (!preset) return null;
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (isSaving || !modelId) return;
-    onSubmit({
-      source: "custom",
-      modelId,
-      videoProfileId: modelId === preset.modelId ? null : preset.modelId,
-      enabled: new FormData(event.currentTarget).get("enabled") === "on",
-    });
-  };
+/** 允许离散多选，保留至少一项。移除默认项后选取余下选项中的首项。 */
+function VideoChoices<T extends string | number>({
+  label,
+  values,
+  selected,
+  initial,
+  onChange,
+}: {
+  readonly label: string;
+  readonly values: readonly T[];
+  readonly selected: T[];
+  readonly initial: T;
+  readonly onChange: (selected: T[], initial: T) => void;
+}) {
   return (
-    <form className="mt-4 space-y-4" onSubmit={submit}>
-      <label className="grid gap-2 text-sm">
-        <span>{t("接口模型 ID")}</span>
-        <input
-          name="modelId"
-          value={inputId}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            setInputId(value);
-            const matching = presets.find((item) => item.modelId === value.trim());
-            if (matching) setProfileId(matching.modelId);
-          }}
-          required
-          maxLength={200}
-          disabled={isSaving}
-          autoComplete="off"
-          spellCheck={false}
-          className={fieldClassName}
-        />
-        <span className="text-xs leading-5 text-muted-foreground">
-          {t("该 ID 将作为请求中的 model 参数发送，可使用服务商配置的别名。")}
-        </span>
-      </label>
-      {presets.length > 1 ? (
-        <label className="grid gap-2 text-sm">
-          <span>{t("采用的模型规格")}</span>
+    <fieldset className="space-y-2">
+      <legend className="sr-only">{label}</legend>
+      <div className="flex items-center justify-between gap-3">
+        <span>{label}</span>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          {t("默认")}
           <select
-            value={profileId}
+            className="h-7 rounded-md border bg-background px-2 text-foreground"
+            aria-label={t("默认{option}", { option: label })}
+            value={initial}
             onChange={(event) => {
-              const next = event.currentTarget.value;
-              if (!modelId || modelId === preset.modelId) setInputId(next);
-              setProfileId(next);
+              const next = selected.find((item) => String(item) === event.target.value);
+              if (next !== undefined) onChange(selected, next);
             }}
-            disabled={isSaving}
-            className={fieldClassName}
           >
-            {presets.map((candidate) => (
-              <option key={candidate.modelId} value={candidate.modelId}>
-                {candidate.name}
+            {selected.map((item) => (
+              <option key={item} value={item}>
+                {item}
               </option>
             ))}
           </select>
         </label>
-      ) : null}
+      </div>
+      <div
+        className={
+          typeof initial === "number" ? "grid grid-cols-10 gap-1" : "flex flex-wrap gap-1.5"
+        }
+      >
+        {values.map((value) => {
+          const checked = selected.includes(value);
+          return (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={checked}
+              disabled={checked && selected.length === 1}
+              className="min-h-7 rounded-md border px-1.5 text-xs tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+              onClick={() => {
+                const next = values.filter((item) =>
+                  item === value ? !checked : selected.includes(item),
+                );
+                const nextDefault = next.includes(initial) ? initial : next[0];
+                if (nextDefault !== undefined) onChange(next, nextDefault);
+              }}
+            >
+              {value}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** MiniMax 原生端点仍由内置规格约束，允许接口模型 ID 是代理别名。 */
+export function MiniMaxProfileFields({
+  preset,
+  presets,
+  onChange,
+  disabled,
+}: {
+  readonly preset: VideoModelPreset;
+  readonly presets: readonly VideoModelPreset[];
+  readonly disabled: boolean;
+  readonly onChange: (profileId: string) => void;
+}) {
+  return (
+    <>
+      <label className="grid gap-1.5 text-sm">
+        <span>{t("采用的模型规格")}</span>
+        <select
+          className={selectClassName}
+          disabled={disabled}
+          value={preset.modelId}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {presets.map((candidate) => (
+            <option key={candidate.modelId} value={candidate.modelId}>
+              {candidate.name}
+            </option>
+          ))}
+        </select>
+        <span className="text-xs leading-5 text-muted-foreground">
+          {t("请求的 model 参数使用上方 ID；所选规格决定能力和输出参数限制。")}
+        </span>
+      </label>
       <div className="space-y-1 rounded-md border px-3 py-2.5 text-sm">
-        <p className="font-medium" data-locale-skip>
-          {preset.name}
-        </p>
-        <p className="text-xs text-muted-foreground" data-locale-skip>
-          {preset.modelId}
-        </p>
         <p>
           {preset.operations
             .map((operation) => t(operation === "text-to-video" ? "文生视频" : "PNG首帧"))
@@ -120,25 +193,6 @@ export function VideoModelForm({
           <p className="text-xs text-muted-foreground">{t("首帧画幅由输入图决定。")}</p>
         ) : null}
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          name="enabled"
-          type="checkbox"
-          disabled={isSaving}
-          defaultChecked={model?.enabled ?? true}
-          className="size-4"
-        />
-        <span>{t("启用模型")}</span>
-      </label>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" disabled={isSaving} onClick={onCancel}>
-          {t("取消")}
-        </Button>
-        <Button type="submit" disabled={isSaving || !modelId}>
-          {isSaving ? <LoaderCircle className="animate-spin" data-icon="inline-start" /> : null}
-          {t("保存模型")}
-        </Button>
-      </div>
-    </form>
+    </>
   );
 }

@@ -4,21 +4,14 @@ import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 import {
   imageProviderSchema,
   modelProviderTypeSchema,
-  videoProviderSchema,
   type ImageProvider,
   type ModelProviderDetail,
   type ModelProviderType,
-  type VideoProvider,
 } from "@meerkat/protocol";
 
 import { Button } from "@/components/ui/button";
 import { t, useLocaleStore } from "@/lib/i18n";
-import {
-  imageProviderLabels,
-  modelProviderTypeLabels,
-  videoProviderBaseUrls,
-  videoProviderLabels,
-} from "@/lib/model-endpoints";
+import { imageProviderLabels, modelProviderTypeLabels } from "@/lib/model-endpoints";
 
 const fieldClassName =
   "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60";
@@ -28,7 +21,6 @@ export interface ModelProviderFormValues {
   readonly type: ModelProviderType;
   /** 仅图片类型提交有效服务商。 */
   readonly imageProvider?: ImageProvider;
-  readonly videoProvider?: VideoProvider;
   readonly name: string;
   readonly enabled: boolean;
   readonly baseURL: string;
@@ -56,22 +48,8 @@ export function ModelProviderForm({
 }: ModelProviderFormProps) {
   useLocaleStore((state) => state.locale);
   const [type, setType] = useState<ModelProviderType | "">(provider?.type ?? "");
-  const [videoProvider, setVideoProvider] = useState<VideoProvider | "">(
-    provider ? (provider.videoProvider ?? "") : "agnes",
-  );
-  const [baseURL, setBaseURL] = useState(provider?.credential.baseURL ?? "");
   const [showsApiKey, setShowsApiKey] = useState(false);
-  const defaultVideoBaseURL = videoProvider ? videoProviderBaseUrls[videoProvider] : "";
-  const requiresVideoKey = type === "video" && Boolean(videoProvider);
-  const isLegacyVideo = provider?.type === "video" && !provider.videoProvider;
-  const chooseType = (next: ModelProviderType) => {
-    setType(next);
-    setBaseURL((current) => {
-      if (next === "video" && !current) return defaultVideoBaseURL;
-      if (next !== "video" && current === defaultVideoBaseURL) return "";
-      return current;
-    });
-  };
+  const requiresVideoKey = type === "video";
   const submitForm = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSaving || !type) return;
@@ -88,8 +66,7 @@ export function ModelProviderForm({
       ...common,
       type,
       ...(imageProvider?.success ? { imageProvider: imageProvider.data } : {}),
-      ...(type === "video" && videoProvider ? { videoProvider } : {}),
-      baseURL: baseURL.trim(),
+      baseURL: String(formData.get("baseURL") ?? "").trim(),
       apiKey: provider?.credential.hasApiKey && !apiKey ? null : apiKey || undefined,
     });
   };
@@ -127,7 +104,7 @@ export function ModelProviderForm({
                   checked={type === value}
                   required
                   className="size-4"
-                  onChange={() => chooseType(value)}
+                  onChange={() => setType(value)}
                 />
                 <span>{t(modelProviderTypeLabels[value])}</span>
               </label>
@@ -162,37 +139,6 @@ export function ModelProviderForm({
           </label>
         ) : null}
 
-        {type === "video" ? (
-          <label className="col-span-2 grid gap-1.5 text-sm">
-            <span>{t("服务商")}</span>
-            <select
-              name="videoProvider"
-              value={videoProvider}
-              disabled={isSaving || Boolean(provider?.models.length)}
-              onChange={(event) => {
-                const selected = videoProviderSchema.safeParse(event.currentTarget.value);
-                const next = selected.success ? selected.data : "";
-                setVideoProvider(next);
-                setBaseURL((current) =>
-                  !current || current === defaultVideoBaseURL
-                    ? next
-                      ? videoProviderBaseUrls[next]
-                      : ""
-                    : current,
-                );
-              }}
-              className={fieldClassName}
-            >
-              {isLegacyVideo ? <option value="">OpenAI-compatible Videos</option> : null}
-              {videoProviderSchema.options.map((value) => (
-                <option key={value} value={value}>
-                  {videoProviderLabels[value]}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
         <label className="col-span-2 grid gap-1.5 text-sm">
           <span>Base URL</span>
           <input
@@ -202,16 +148,13 @@ export function ModelProviderForm({
             maxLength={2048}
             disabled={isSaving}
             autoComplete="url"
-            value={baseURL}
-            onChange={(event) => setBaseURL(event.currentTarget.value)}
-            placeholder={requiresVideoKey ? defaultVideoBaseURL : "https://api.example.com/v1"}
+            defaultValue={provider?.credential.baseURL ?? ""}
+            placeholder="https://api.example.com/v1"
             className={fieldClassName}
           />
           <span className="text-xs text-muted-foreground">
             {requiresVideoKey
-              ? t("填写视频 API 根地址，保留版本和代理前缀。例如 {url}。", {
-                  url: defaultVideoBaseURL,
-                })
+              ? t("填写 HTTPS 根地址并保留版本前缀。添加模型时可选择视频端点。")
               : t(
                   "填写 API 根地址，添加模型时只能选择当前提供商类型的端点。需要不同类型、地址或密钥时，请分别创建提供商。",
                 )}

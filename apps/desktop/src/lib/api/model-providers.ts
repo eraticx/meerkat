@@ -6,6 +6,7 @@ import {
   listModelProviderModelCardsResponseSchema,
   listModelProviderModelsResponseSchema,
   listModelProvidersResponseSchema,
+  listUnavailableModelProvidersResponseSchema,
   modelProviderModelResponseSchema,
   modelThinkingMetadataResponseSchema,
   updateModelProviderResponseSchema,
@@ -19,6 +20,7 @@ import {
   type ModelProviderModel,
   type ModelEndpointType,
   type ModelThinkingMetadata,
+  type UnavailableModelProvider,
   type UpdateModelProviderModelRequest,
   type UpdateModelProviderRequest,
 } from "@meerkat/protocol";
@@ -36,6 +38,21 @@ export async function listModelProviders(
 ): Promise<ListModelProvidersResponse> {
   const response = await request("/api/model-providers", signal ? { signal } : undefined);
   return listModelProvidersResponseSchema.parse(await response.json());
+}
+
+/**
+ * 读取提供商管理页中无法加载的配置摘要。
+ * @param signal 页面卸载时取消请求。
+ * @returns 供列表展示和删除确认使用的条目。
+ */
+export async function listUnavailableModelProviders(
+  signal?: AbortSignal,
+): Promise<UnavailableModelProvider[]> {
+  const response = await request("/api/model-providers/unavailable", {
+    cache: "no-store",
+    ...(signal ? { signal } : {}),
+  });
+  return listUnavailableModelProvidersResponseSchema.parse(await response.json()).providers;
 }
 
 /**
@@ -95,6 +112,15 @@ export async function updateModelProvider(
  */
 export async function deleteModelProvider(providerId: string): Promise<void> {
   await request(`/api/model-providers/${encodeURIComponent(providerId)}`, { method: "DELETE" });
+}
+
+/**
+ * 删除一条无法加载的提供商配置。
+ * @param id 当前管理列表返回的删除 ID。
+ * @returns Backend 确认保存后完成，删除失败时抛出 API 错误。
+ */
+export async function deleteUnavailableModelProvider(id: string): Promise<void> {
+  await request(`/api/model-providers/unavailable/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /**

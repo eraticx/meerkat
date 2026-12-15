@@ -3,23 +3,46 @@ import { Buffer } from "node:buffer";
 import { createModelFetch } from "./fetch.js";
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_RESULT_REDIRECTS = 4;
 
 type VideoNetworkPhase = "request" | "response-body";
 
-/** 固定错误码用于安全诊断。创建请求的传输失败可能发生在任务已创建之后；QUEUE_FULL 表示供应商在入队前明确拒绝创建。 */
+/** 回执解析失败或上游返回结构化业务错误时的原因；仅记录安全元数据，不包含原始响应正文。 */
+export type VideoResponseDiagnosticReason =
+  | "empty_body"
+  | "non_json_content_type"
+  | "invalid_json"
+  | "non_object_json"
+  | "missing_task_id"
+  | "invalid_task_id"
+  | "missing_id"
+  | "invalid_id"
+  | "provider_error";
+
+export interface VideoResponseDiagnostic {
+  readonly reason: VideoResponseDiagnosticReason;
+  readonly contentType?: string | undefined;
+  /** 上游返回的结构化错误码（如 MiniMax base_resp.status_code 或 error.type/code），不含自由文本。 */
+  readonly providerErrorCode?: string | undefined;
+  /** 上游 error.message 原文，仅用于执行提示，不可写入日志或 Trace。 */
+  readonly providerErrorMessage?: string | undefined;
+  /** JSON 对象缺少预期字段时记录的安全顶层键名（不含值）。 */
+  readonly topLevelKeys?: readonly string[] | undefined;
+}
+
+/** Error.message 只保留固定错误码，避免日志携带上游提示。传输失败不代表任务未创建。 */
 export class VideoProviderError extends Error {
   public constructor(
     public readonly code:
       | "INVALID_REQUEST"
-      | "QUEUE_FULL"
       | "HTTP_ERROR"
       | "NETWORK_ERROR"
       | "INVALID_RESPONSE"
       | "RESPONSE_TOO_LARGE",
     public readonly httpStatus?: number,
     public readonly retryAfterMs?: number,
-    /** 创建回执解析失败时的文本，供本地运行日志使用。 */
-    public readonly responseBody?: string,
+    /** 响应诊断。日志只选取结构化字段，不应记录整个对象。 */
+    public readonly response?: Readonly<VideoResponseDiagnostic>,
     /** 传输失败发生的阶段及可记录的底层错误码。 */
     public readonly network?: Readonly<{ phase: VideoNetworkPhase; code: string | undefined }>,
   ) {
@@ -47,7 +70,6 @@ export function createVideoFetch() {
     url: string | URL,
     request: RequestInit & { redirect?: "manual" },
     timeoutMs: number,
-    isQueueFull?: (response: Response) => Promise<boolean>,
   ): Promise<Response> => {
     const timeout = AbortSignal.timeout(timeoutMs);
     let response: Response;
@@ -63,10 +85,8 @@ export function createVideoFetch() {
     if (response.ok || (request.redirect === "manual" && REDIRECT_STATUSES.has(response.status)))
       return response;
     const retryAfterMs = videoRetryAfterMs(response.headers.get("retry-after"));
-    if (isQueueFull && (await isQueueFull(response)))
-      throw new VideoProviderError("QUEUE_FULL", response.status, retryAfterMs);
-    await response.body?.cancel().catch(() => undefined);
-    throw new VideoProviderError("HTTP_ERROR", response.status, retryAfterMs);
+    const diagnostic = await readHttpErrorDiagnostic(response);
+    throw new VideoProviderError("HTTP_ERROR", response.status, retryAfterMs, diagnostic);
   };
 }
 
@@ -95,8 +115,9 @@ export function parseVideoHttpsUrl(
 export function resolveVideoCreateEndpoint(baseURL: string, resource: `/${string}`): URL {
   const url = parseVideoHttpsUrl(baseURL, "INVALID_REQUEST");
   if (url.search) throw new VideoProviderError("INVALID_REQUEST");
-  const basePath = url.pathname.replace(/\/+$/u, "");
-  url.pathname = basePath.endsWith(resource) ? basePath : `${basePath}${resource}`;
+  // 同一连接允许两种视频端点，填写完整创建地址时只替换末尾资源名。
+  const basePath = url.pathname.replace(/\/+$/u, "").replace(/\/(?:videos|video_generation)$/u, "");
+  url.pathname = `${basePath}${resource}`;
   url.search = "";
   url.hash = "";
   return url;
@@ -112,6 +133,117 @@ export function videoResponseObject(value: unknown): Record<string, unknown> | u
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/**
+ * 只读一次创建回执并取出任务标识字段。
+ * 缺少任务标识时提取业务错误码与展示用消息，不保留完整响应。
+ * @param response - 创建请求的响应。
+ * @param field - 协议约定的任务标识字段。
+ * @returns 可用于续查的任务标识。
+ * @throws {VideoProviderError} 响应为空、非 JSON、缺少字段或标识格式无效时抛出 `INVALID_RESPONSE`。
+ */
+export async function readVideoReceiptId(
+  response: Response,
+  field: "task_id" | "id",
+): Promise<string> {
+  const contentType = readSafeVideoContentType(response.headers.get("content-type"));
+  let bytes: Buffer;
+  try {
+    bytes = await readVideoResponseBytes(response, 1024 * 1024);
+  } catch (error) {
+    if (error instanceof VideoProviderError && error.code === "INVALID_RESPONSE") {
+      throw new VideoProviderError("INVALID_RESPONSE", response.status, undefined, {
+        reason: "empty_body",
+        contentType,
+      });
+    }
+    throw error;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new VideoProviderError("INVALID_RESPONSE", response.status, undefined, {
+      reason:
+        contentType && !contentType.includes("json") ? "non_json_content_type" : "invalid_json",
+      contentType,
+    });
+  }
+
+  const record = videoResponseObject(parsed);
+  if (!record) {
+    throw new VideoProviderError("INVALID_RESPONSE", response.status, undefined, {
+      reason: "non_object_json",
+      contentType,
+    });
+  }
+
+  if (!Object.hasOwn(record, field)) {
+    const topLevelKeys = Object.keys(record)
+      .filter((key) => /^[A-Za-z0-9_.-]{1,40}$/u.test(key))
+      .slice(0, 8);
+    const provider = readVideoProviderError(record);
+    const missingId = field === "id" ? "missing_id" : "missing_task_id";
+    throw new VideoProviderError("INVALID_RESPONSE", response.status, undefined, {
+      reason:
+        provider.providerErrorCode || provider.providerErrorMessage ? "provider_error" : missingId,
+      contentType,
+      ...provider,
+      ...(topLevelKeys.length ? { topLevelKeys } : {}),
+    });
+  }
+
+  const id = record[field];
+  if (isVideoTaskId(id)) return id;
+  throw new VideoProviderError("INVALID_RESPONSE", response.status, undefined, {
+    reason: field === "id" ? "invalid_id" : "invalid_task_id",
+    contentType,
+  });
+}
+
+/**
+ * 读取已完成任务的字节并跟随有界重定向；凭证只发往配置的 API 同源地址。
+ * @param send - 视频请求发送函数。
+ * @param target - 首跳地址，通常是上游下载端点或结果直链。
+ * @param options - 鉴权头、匿名头、API 同源、容量上限、超时和取消信号。
+ * @returns 完整读取的结果字节。
+ * @throws {VideoProviderError} 重定向链不合法、超过上限或读取失败时抛出。
+ */
+export async function fetchVideoResultBytes(
+  send: ReturnType<typeof createVideoFetch>,
+  target: URL,
+  options: {
+    readonly authorizedHeaders: Readonly<Record<string, string>>;
+    readonly anonymousHeaders: Readonly<Record<string, string>>;
+    readonly authorizedOrigin: string;
+    readonly maxBytes: number;
+    readonly timeoutMs: number;
+    readonly signal?: AbortSignal | undefined;
+  },
+): Promise<Buffer> {
+  let url = target;
+  for (let hop = 0; hop <= MAX_RESULT_REDIRECTS; hop += 1) {
+    const authorized = url.origin === options.authorizedOrigin;
+    const response = await send(
+      url,
+      {
+        method: "GET",
+        headers: authorized ? options.authorizedHeaders : options.anonymousHeaders,
+        redirect: "manual",
+        signal: options.signal ?? null,
+      },
+      options.timeoutMs,
+    );
+    if (!REDIRECT_STATUSES.has(response.status))
+      return readVideoResponseBytes(response, options.maxBytes);
+    const location = response.headers.get("location");
+    await response.body?.cancel().catch(() => undefined);
+    if (!location) throw new VideoProviderError("INVALID_RESPONSE");
+    url = parseVideoHttpsUrl(location, "INVALID_RESPONSE", url);
+  }
+  throw new VideoProviderError("INVALID_RESPONSE");
 }
 
 /** 读取有界 JSON 对象，使用固定错误码，响应正文不进入错误或日志。 */
@@ -164,6 +296,66 @@ export async function readVideoResponseBytes(response: Response, limit: number):
     throw VideoProviderError.fromNetwork(error, "response-body", response.status);
   } finally {
     reader.releaseLock();
+  }
+}
+
+/** 提取响应 Content-Type 媒体类型（去除参数），不合法时返回 undefined。 */
+export function readSafeVideoContentType(header: string | null): string | undefined {
+  const mediaType = header?.split(";")[0]?.trim().toLowerCase();
+  return mediaType && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(mediaType)
+    ? mediaType
+    : undefined;
+}
+
+/**
+ * 从上游 JSON 对象提取受限格式的结构化错误码（如 base_resp.status_code 或 error.type/code）。
+ * 不提取自由文本消息，避免日志泄露原始响应正文。
+ */
+export function extractSafeVideoProviderErrorCode(
+  record: Record<string, unknown>,
+): string | undefined {
+  const baseResp = videoResponseObject(record["base_resp"]);
+  const baseStatusCode = baseResp?.["status_code"];
+  if (
+    typeof baseStatusCode === "number" &&
+    Number.isInteger(baseStatusCode) &&
+    baseStatusCode !== 0
+  )
+    return String(baseStatusCode);
+  const nestedError = videoResponseObject(record["error"]);
+  for (const candidate of [nestedError?.["code"], nestedError?.["type"], record["code"]]) {
+    if (typeof candidate === "number" && Number.isInteger(candidate) && candidate !== 0)
+      return String(candidate);
+    if (typeof candidate === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(candidate))
+      return candidate;
+  }
+  return undefined;
+}
+
+/** HTTP 错误和缺少任务编号的业务错误共用解析逻辑，非空消息按原文展示。 */
+function readVideoProviderError(record: Record<string, unknown>) {
+  const message = videoResponseObject(record["error"])?.["message"];
+  return {
+    providerErrorCode: extractSafeVideoProviderErrorCode(record),
+    providerErrorMessage: typeof message === "string" && message.trim() ? message : undefined,
+  };
+}
+
+/** 有界读取非 2xx JSON 错误；无法解析时仍保留 HTTP 诊断。 */
+async function readHttpErrorDiagnostic(
+  response: Response,
+): Promise<VideoResponseDiagnostic | undefined> {
+  const contentType = readSafeVideoContentType(response.headers.get("content-type"));
+  if (!contentType?.includes("json")) {
+    await response.body?.cancel().catch(() => undefined);
+    return contentType ? { reason: "provider_error", contentType } : undefined;
+  }
+  try {
+    const bytes = await readVideoResponseBytes(response, 64 * 1024);
+    const record = videoResponseObject(JSON.parse(bytes.toString("utf8")));
+    return { reason: "provider_error", contentType, ...(record && readVideoProviderError(record)) };
+  } catch {
+    return { reason: "provider_error", contentType };
   }
 }
 

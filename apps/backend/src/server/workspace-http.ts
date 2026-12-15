@@ -12,10 +12,7 @@ import {
   getProjectFileDiffResponseSchema,
   getProjectFilePreviewQuerySchema,
   getProjectFilePreviewResponseSchema,
-  imageMediaTypeSchema,
   listProjectsResponseSchema,
-  attachmentSchema,
-  attachmentContentQuerySchema,
   archiveProjectRequestSchema,
   archiveProjectResponseSchema,
   projectSchema,
@@ -28,10 +25,9 @@ import {
   searchProjectFilesResponseSchema,
   updateProjectRequestSchema,
   updateProjectResponseSchema,
-  uploadAttachmentResponseSchema,
 } from "@meerkat/protocol";
 
-import { AttachmentNotFoundError, type AttachmentService } from "../attachment/service.js";
+import type { AttachmentService } from "../attachment/service.js";
 import { ApiServiceError } from "./errors.js";
 import type { ModelProviderService } from "../model/configure.js";
 import type { SessionService } from "../session/service.js";
@@ -52,13 +48,11 @@ import {
   ProjectPathConflictError,
   type ProjectService,
 } from "../project/service.js";
-import { readBinaryBody } from "./read-binary-body.js";
+import { handleAttachmentRequest } from "./attachment-http.js";
 import { handleProjectCreateRequest } from "./project-create-http.js";
 import { handleProjectDirectoryRequest } from "./project-directory-http.js";
 import { handleWorktreeRequest } from "./worktree-http.js";
 import { readJsonBody } from "./read-json-body.js";
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export type WorkspaceHttpResult =
   | { status: 200 | 201 | 202; body: unknown }
@@ -411,65 +405,7 @@ export async function handleWorkspaceRequest(
     }
   }
 
-  if (request.method === "POST" && url.pathname === "/api/attachments") {
-    const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
-    const parsedMediaType = imageMediaTypeSchema.safeParse(mediaType);
-    const fileName = url.searchParams.get("fileName")?.trim();
-    if (!parsedMediaType.success || !fileName || fileName.length > 255) {
-      throw new ApiServiceError("INVALID_REQUEST", "图片类型或文件名无效。");
-    }
-    const data = await readBinaryBody(request, MAX_IMAGE_BYTES);
-    if (!matchesImageSignature(parsedMediaType.data, data)) {
-      throw new ApiServiceError("INVALID_REQUEST", "图片内容与声明类型不匹配。");
-    }
-    const attachment = await attachments.createAttachment(fileName, parsedMediaType.data, data);
-    return {
-      status: 201,
-      body: uploadAttachmentResponseSchema.parse({ attachment }),
-    };
-  }
-
-  const attachmentRoute = /^\/api\/attachments\/([^/]+)(\/content)?$/.exec(url.pathname);
-  if (!attachmentRoute) {
-    return null;
-  }
-  const attachmentId = attachmentRoute[1] ?? "";
-  if (!attachmentSchema.shape.id.safeParse(attachmentId).success) {
-    throw new ApiServiceError("INVALID_REQUEST", "图片 ID 格式无效。");
-  }
-
-  try {
-    if (request.method === "GET" && attachmentRoute[2] === "/content") {
-      const query = attachmentContentQuerySchema.safeParse({
-        sessionId: url.searchParams.get("sessionId") ?? undefined,
-      });
-      if (!query.success) throw new ApiServiceError("INVALID_REQUEST", "会话 ID 格式无效。");
-      const { sessionId } = query.data;
-      const attachment =
-        sessionId === undefined
-          ? await attachments.loadAttachment(attachmentId)
-          : await attachments.loadInputAttachment(attachmentId, sessionId);
-      return {
-        status: 200,
-        content: attachment.data,
-        mediaType: attachment.mediaType,
-        fileName: attachment.fileName,
-      };
-    }
-    if (request.method === "DELETE" && attachmentRoute[2] === undefined) {
-      await attachments.deletePendingAttachment(attachmentId);
-      return { status: 204 };
-    }
-  } catch (error) {
-    if (error instanceof AttachmentNotFoundError) {
-      throw new ApiServiceError(
-        "ATTACHMENT_NOT_FOUND",
-        "图片不存在、不属于该会话或已离开上传暂存区。",
-      );
-    }
-    throw error;
-  }
-  return null;
+  return handleAttachmentRequest(attachments, request, url);
 }
 
 function mapProjectMutationError(error: unknown): never {
@@ -507,24 +443,5 @@ function projectGitFailureMessage(reason: ProjectGitFailureReason): string {
       return "提交已创建，但暂存区状态刷新失败，请在终端检查 Git 状态。";
     case "push-failed":
       return "推送失败，请检查网络、Git 凭证及远端分支状态。";
-  }
-}
-
-function matchesImageSignature(
-  mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif",
-  data: Buffer,
-): boolean {
-  switch (mediaType) {
-    case "image/gif":
-      return ["GIF87a", "GIF89a"].includes(data.subarray(0, 6).toString("ascii"));
-    case "image/png":
-      return data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-    case "image/jpeg":
-      return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
-    case "image/webp":
-      return (
-        data.subarray(0, 4).toString("ascii") === "RIFF" &&
-        data.subarray(8, 12).toString("ascii") === "WEBP"
-      );
   }
 }

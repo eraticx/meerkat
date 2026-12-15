@@ -114,9 +114,20 @@ export function ProjectReviewSidebar({
   }, [projectId, worktreePath, responseChanges]);
 
   useEffect(() => {
+    if (!active) {
+      summaryController.current?.abort();
+      setChanges(null);
+      setDiff(null);
+      setSummaryError(null);
+      setDiffError(null);
+      setIsLoadingSummary(false);
+      setIsLoadingDiff(false);
+      setIsGitDialogOpen(false);
+      return;
+    }
     refresh();
     return () => summaryController.current?.abort();
-  }, [refresh]);
+  }, [active, refresh]);
 
   useEffect(() => setIsGitDialogOpen(false), [sessionId]);
 
@@ -164,6 +175,7 @@ export function ProjectReviewSidebar({
       />
     );
   }
+  if (!active) return null;
   const selectedChange = changes?.files.find(({ path }) => path === selectedPath) ?? null;
   const canOpenGit = Boolean(projectId && changes?.isGitRepository);
 

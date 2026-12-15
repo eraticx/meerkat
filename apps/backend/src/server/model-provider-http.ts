@@ -9,6 +9,7 @@ import {
   listModelProviderModelCardsResponseSchema,
   listModelProviderModelsResponseSchema,
   listModelProvidersResponseSchema,
+  listUnavailableModelProvidersResponseSchema,
   modelProviderModelResponseSchema,
   modelProviderModelSchema,
   modelThinkingMetadataResponseSchema,
@@ -232,6 +233,27 @@ export async function handleModelProviderRequest(
         status: 200,
         body: modelProviderModelResponseSchema.parse({ model }),
       };
+    } catch (error) {
+      throwModelMutationError(error);
+    }
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/model-providers/unavailable") {
+    return {
+      status: 200,
+      body: listUnavailableModelProvidersResponseSchema.parse({
+        providers: service.listUnavailableProviders(),
+      }),
+    };
+  }
+
+  const unavailableRoute = /^\/api\/model-providers\/unavailable\/([^/]+)$/.exec(url.pathname);
+  if (unavailableRoute && request.method === "DELETE") {
+    const id = unavailableRoute[1] ?? "";
+    requireProviderId(id);
+    try {
+      await service.deleteUnavailableProvider(id);
+      return { status: 204 };
     } catch (error) {
       throwModelMutationError(error);
     }

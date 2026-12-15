@@ -15,9 +15,9 @@ import type { ImageGenerationRepository } from "../image-generation/repository.j
 import { RuntimeStreamBudget } from "./runtime/runtime-stream-buffer.js";
 import type { MeerkatConfigStore } from "../storage/config-store.js";
 
-const IDLE_HOST_TIMEOUT_MS = 5 * 60_000;
+const IDLE_HOST_TIMEOUT_MS = 2 * 60_000;
 const IDLE_HOST_SWEEP_MS = 30_000;
-const MAX_IDLE_HOSTS = 8;
+const MAX_IDLE_HOSTS = 2;
 
 export interface SessionRegistryDependencies {
   configStore: MeerkatConfigStore;

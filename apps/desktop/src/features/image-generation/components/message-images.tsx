@@ -9,13 +9,17 @@ import { ImagePreviewDialog } from "./image-preview-dialog";
 
 type UserContent = Extract<PiAgentMessage, { role: "user" }>["content"];
 
-/** 加载托管图片；本地消息先读取上传暂存区，归档后回退到会话文件。 */
+const COMPACT_PREVIEW_WIDTH = 256;
+const DEFAULT_PREVIEW_WIDTH = 768;
+
+/** 加载托管图片；列表默认请求缩略图降低解码内存，点击放大预览时仍展示完整原图。 */
 export function StoredImage({
   id,
   compact = false,
   alt = "消息图片",
   className,
   previewable = false,
+  previewWidth,
   loading = "lazy",
   pending = false,
   onLoad,
@@ -26,6 +30,8 @@ export function StoredImage({
   readonly alt?: string;
   readonly className?: string;
   readonly previewable?: boolean;
+  /** 列表展示时的预览宽度上限；默认按紧凑或常规尺寸选择固定档位以复用 HTTP 缓存。 */
+  readonly previewWidth?: number;
   readonly loading?: "eager" | "lazy";
   readonly pending?: boolean;
   readonly onLoad?: () => void;
@@ -34,11 +40,14 @@ export function StoredImage({
   const sessionId = useSessionStore((state) => state.selectedSessionId);
   const [failed, setFailed] = useState(false);
   const [usePending, setUsePending] = useState(pending);
+  const effectiveSessionId = usePending ? null : sessionId;
+  const displayWidth = previewWidth ?? (compact ? COMPACT_PREVIEW_WIDTH : DEFAULT_PREVIEW_WIDTH);
   return failed ? (
     <span className="text-xs text-destructive">图片文件不可用</span>
   ) : (
     <MessageImage
-      src={attachmentContentUrl(id, usePending ? null : sessionId)}
+      src={attachmentContentUrl(id, effectiveSessionId, displayWidth)}
+      previewSrc={attachmentContentUrl(id, effectiveSessionId)}
       compact={compact}
       alt={alt}
       className={className}
@@ -60,6 +69,7 @@ export function StoredImage({
 /** 统一消息图片的缩略图样式，按需提供鼠标与键盘可打开的完整图片预览。 */
 function MessageImage({
   src,
+  previewSrc,
   compact = false,
   alt = "消息图片",
   className,
@@ -69,6 +79,7 @@ function MessageImage({
   onError,
 }: {
   readonly src: string;
+  readonly previewSrc?: string;
   readonly compact?: boolean;
   readonly alt?: string;
   readonly className?: string | undefined;
@@ -81,6 +92,7 @@ function MessageImage({
   const image = (
     <img
       loading={loading}
+      decoding="async"
       src={src}
       alt={alt}
       onLoad={onLoad}
@@ -104,7 +116,7 @@ function MessageImage({
         {image}
       </button>
       <ImagePreviewDialog
-        image={previewed ? { src, alt } : null}
+        image={previewed ? { src: previewSrc ?? src, alt } : null}
         onClose={() => setPreviewed(false)}
       />
     </>

@@ -1,20 +1,75 @@
 import { z } from "zod";
 
-/** Agnes 视频设置的默认 API 根地址。 */
-export const AGNES_VIDEO_BASE_URL = "https://apihub.agnes-ai.com/v1";
 /** MiniMax H3 视频设置的默认 API 根地址。 */
-export const MINIMAX_VIDEO_BASE_URL = "https://api.minimax.io/v2";
-/** MX-AI 视频设置的默认 API 根地址。 */
-export const MX_AI_VIDEO_BASE_URL = "https://mxzzz.xyz/v1";
+export const MINIMAX_H3_VIDEO_BASE_URL = "https://api.minimax.io/v2";
 
-/** 视频供应商在提供商级别选择，同一连接下的模型共享适配器。 */
-export const videoProviderSchema = z.enum(["agnes", "minimax", "mx-ai"]);
+/** 兼容旧提供商的默认协议标记。实际请求始终按模型端点选择。 */
+export const videoProviderSchema = z.enum(["openai", "minimax-h3"]);
 export type VideoProvider = z.infer<typeof videoProviderSchema>;
 
 /** 画布操作描述输入语义，供应商各自映射请求模式。 */
 export const videoOperationSchema = z.enum(["text-to-video", "first-frame-to-video"]);
 export const videoModelAspectRatioSchema = z.enum(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]);
 export const videoResolutionSchema = z.enum(["480P", "720P", "768P", "1080P", "2K"]);
+
+/** 标准 size 的候选值，只有模型选中的子集可提交。 */
+export const videoPixelSizeSchema = z.enum([
+  "1280x720",
+  "720x1280",
+  "1344x768",
+  "768x1344",
+  "1792x1024",
+  "1024x1792",
+  "1920x1080",
+  "1080x1920",
+  "1024x1024",
+]);
+export type VideoPixelSize = z.infer<typeof videoPixelSizeSchema>;
+export type VideoOperation = z.infer<typeof videoOperationSchema>;
+export type VideoModelAspectRatio = z.infer<typeof videoModelAspectRatioSchema>;
+export type VideoResolution = z.infer<typeof videoResolutionSchema>;
+
+function uniqueChoices<T extends z.ZodType>(item: T, limit: number) {
+  return z
+    .array(item)
+    .min(1)
+    .max(limit)
+    .refine((values) => new Set(values).size === values.length, "选项不能重复。");
+}
+
+const seconds = z.int().min(1).max(30);
+/** OpenAI Videos 固定使用秒数和像素尺寸；默认项必须属于模型声明的可选值。 */
+export const videoOptionsSchema = z
+  .object({
+    format: z.literal("seconds-size"),
+    operations: uniqueChoices(videoOperationSchema, videoOperationSchema.options.length),
+    durations: uniqueChoices(seconds, 30),
+    defaultDuration: seconds,
+    sizes: uniqueChoices(videoPixelSizeSchema, videoPixelSizeSchema.options.length),
+    defaultSize: videoPixelSizeSchema,
+  })
+  .strict()
+  .refine((value) => value.sizes.includes(value.defaultSize), {
+    path: ["defaultSize"],
+    message: "默认尺寸须在可用尺寸中。",
+  })
+  .refine((value) => value.durations.includes(value.defaultDuration), {
+    path: ["defaultDuration"],
+    message: "默认时长须在可用时长中。",
+  });
+export type VideoOptions = z.infer<typeof videoOptionsSchema>;
+
+/** 为新建及未指定参数的 /videos 模型返回独立的标准选项。 */
+export function defaultVideoOptions(): VideoOptions {
+  return {
+    format: "seconds-size",
+    operations: [...videoOperationSchema.options],
+    durations: [4, 8, 12],
+    defaultDuration: 4,
+    sizes: ["1280x720", "720x1280", "1792x1024", "1024x1792"],
+    defaultSize: "1280x720",
+  };
+}
 
 /** 适配器提供的只读规格，供模型设置和画布目录共用。 */
 export const videoModelPresetSchema = z
@@ -49,3 +104,13 @@ export const videoModelPresetSchema = z
   })
   .strict();
 export type VideoModelPreset = z.infer<typeof videoModelPresetSchema>;
+
+const { modelId, name, firstFrame, maxPromptCharacters } = videoModelPresetSchema.shape;
+const videoIdentity = { modelId, name, firstFrame, maxPromptCharacters };
+
+/** 画布展示已解析的模型规格，原生协议保留内置连续时长范围。 */
+export const canvasVideoSpecificationSchema = z.discriminatedUnion("format", [
+  videoOptionsSchema.safeExtend(videoIdentity),
+  videoModelPresetSchema.extend({ format: z.literal("minimax-h3") }),
+]);
+export type CanvasVideoSpecification = z.infer<typeof canvasVideoSpecificationSchema>;

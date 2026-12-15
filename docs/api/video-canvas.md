@@ -34,17 +34,26 @@
 画布根据显式输入图切换同一个提交按钮，两个操作共用 `generate-image` 执行。
 
 - **生图**用于零张输入图，模型须支持 `text-to-image`。
-- **编辑**用于一张输入图，Backend 将图片和提示词一起交给所选图片模型。优先使用 `image-edit`，仅支持参考生成时使用 `image-to-image`。
+- **编辑**用于一张及以上输入图，Backend 按引用顺序将图片和提示词一起交给所选图片模型。优先使用 `image-edit`，仅支持参考生成时使用 `image-to-image`。
 
-超过一张输入图或模型能力不匹配时阻止提交。输入图来自显式引用，节点主图独立管理。解析旧草稿时接受并丢弃原 `operation` 字段，实际请求每次按当前输入和模型能力判断。
+输入图上限由模型目录的 `limits.maxInputImages` 给出（受本地最多 16 张和模型已知上限共同约束），超出上限或模型能力不匹配时提示并阻止提交。输入图来自显式引用，节点主图独立管理。解析旧草稿时接受并丢弃原 `operation` 字段，实际请求每次按当前输入和模型能力判断。
 
 画布目录从图片供应商适配器读取有效能力、输出规格、默认值及输入限制。Backend 冻结本次请求规格并预检实际图片，由适配器提供端点、编码和请求体。具体映射见[图片生成](image-generation.md)。
 
 ## 视频操作
 
-`GET /api/video-canvas/models` 的 `videoModels[].specification` 提供所选视频模型的可执行模式和参数。视频节点在 `config.generation` 保存提示词。`actions["generate-video"].model` 保存 `providerId` 和 `modelConfigId`，`parameters` 保存可选的 `durationSeconds`、`resolution` 和文生视频的 `aspectRatio`，省略时使用模型默认值。每个视频节点可通过一项 `first-frame` 引用选择项目 PNG、历史 PNG 结果或图片节点的当前输出。
+`GET /api/video-canvas/models` 的 `videoModels[].specification` 提供所选模型的 `operations`、参数格式和首帧限制。视频节点在 `config.generation` 保存提示词。`actions["generate-video"].model` 保存 `providerId` 和 `modelConfigId`，`parameters` 可保存整数秒 `durationSeconds` 及下表中的输出参数。省略时使用该模型的默认值。
 
-上传首帧使用 `POST /video-canvas/assets?nodeId=…&expectedRevision=…&fileName=…`。Backend 写入项目素材并更新首帧引用。`GET /video-canvas/assets` 列出项目图片，可用 `mediaType=image/png` 筛选。视频节点上的「文生视频」或「首帧生视频」按钮显式提交 `generate-video`。
+| `specification.format` | 时长选项与默认值                             | 草稿输出参数                            | 首帧约束                      |
+| ---------------------- | -------------------------------------------- | --------------------------------------- | ----------------------------- |
+| `seconds-size`         | `durations`、`defaultDuration`               | `size` 取自 `sizes`，默认 `defaultSize` | 提交时自动适配 PNG 到目标尺寸 |
+| `minimax-h3`           | `durationSeconds` 的 `min`、`max`、`default` | `resolution`、文生视频的 `aspectRatio`  | 画幅跟随首帧                  |
+
+切换模型会重置输出参数并保留提示词和首帧。已有草稿的选项失效时，画布提示重新选择，Backend 也在提交前校验。旧版 `/videos` 草稿的 720P、768P 或 1080P 横竖画幅可对应到固定尺寸，须在当前模型的可用范围内。768P 的 `16:9` 和 `9:16` 分别对应 `1344x768` 和 `768x1344`。无法对应的组合需重新选择。
+
+每个视频节点可通过一项 `first-frame` 引用选择项目 PNG、历史 PNG 结果或图片节点的当前输出。仅支持首帧的模型缺图时不可提交。仅支持文生视频的模型有首帧时，用户可移除首帧或切换模型。
+
+上传首帧使用 `POST /video-canvas/assets?nodeId=…&expectedRevision=…&fileName=…`。Backend 写入项目素材并更新首帧引用。`GET /video-canvas/assets` 列出项目图片，可用 `mediaType=image/png` 筛选。视频节点上的「发送」按钮显式提交 `generate-video`，实际模式由首帧引用决定。
 
 执行响应中的 `metadata.videoProgress.status` 表示 `queued`、`running` 或 `downloading`。`percent` 表示进度，缺省时为 `null`。发布中的执行带有 `metadata.phase: "persisting-results"`。历史和画布状态栏以执行终态展示最终结论。[视频参数、提交与续查规则](video-generation.md)
 

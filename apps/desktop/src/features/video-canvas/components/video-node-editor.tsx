@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CanvasDocument } from "../hooks/use-canvas-document";
 import type { CanvasExecutionView } from "../hooks/use-canvas-execution";
-import { addCanvasReference, removeCanvasReferences } from "../state/draft";
+import { addCanvasReference, removeCanvasReferences, videoNodeFirstFrame } from "../state/draft";
 import { CanvasAssetPicker } from "./asset-picker";
 
 /** 管理视频节点的标题和唯一 PNG 首帧。上传和选择素材都只改变草稿。 */
@@ -25,21 +25,18 @@ export function CanvasVideoNodeEditor({
   const disabled = Boolean(
     execution.busy || document.workflow?.lockedNodeIds.includes(node.nodeId),
   );
-  const reference = document.draft.references.find((ref) => ref.targetNodeId === node.nodeId);
-  const saved = document.workflow?.definition.references.find((ref) => ref.id === reference?.id);
-  const image =
-    reference && JSON.stringify(saved?.source) === JSON.stringify(reference.source)
-      ? document.workflow?.referenceImages[reference.id]
-      : undefined;
+  const { reference, image } = videoNodeFirstFrame(document.draft, document.workflow, node.nodeId);
   const source = reference?.source;
   const sourceTitle =
     source?.kind === "node-output"
       ? document.draft.nodes.find((item) => item.nodeId === source.nodeId)?.config.title
       : null;
   const model = node.config.generation?.actions["generate-video"].model;
-  const limits = document.models.videoModels.find(
+  const specification = document.models.videoModels.find(
     (item) => item.providerId === model?.providerId && item.modelConfigId === model.modelConfigId,
-  )?.specification.firstFrame;
+  )?.specification;
+  const limits = specification?.firstFrame;
+  const acceptsFrame = !specification || specification.operations.includes("first-frame-to-video");
   return (
     <section className="space-y-3">
       <label className="block space-y-1 text-xs">
@@ -60,38 +57,42 @@ export function CanvasVideoNodeEditor({
           }}
         />
       </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          onClick={() => input.current?.click()}
-        >
-          上传 PNG 首帧
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          hidden
-          accept="image/png"
-          disabled={disabled}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) void execution.importImage(file);
-          }}
-        />
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          aria-expanded={assetsOpen}
-          onClick={() => setAssetsOpen((open) => !open)}
-        >
-          项目 PNG
-        </Button>
-      </div>
-      {assetsOpen ? (
+      {acceptsFrame ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => input.current?.click()}
+          >
+            上传 PNG 首帧
+          </Button>
+          <input
+            ref={input}
+            type="file"
+            hidden
+            accept="image/png"
+            disabled={disabled}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void execution.importImage(file);
+            }}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            aria-expanded={assetsOpen}
+            onClick={() => setAssetsOpen((open) => !open)}
+          >
+            项目 PNG
+          </Button>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">所选模型仅支持文生视频。</p>
+      )}
+      {acceptsFrame && assetsOpen ? (
         <CanvasAssetPicker
           projectId={projectId}
           disabled={disabled}
@@ -119,6 +120,7 @@ export function CanvasVideoNodeEditor({
           ) : null}
           <span className="min-w-0 flex-1 truncate text-xs">
             {sourceTitle ?? image?.fileName ?? "已选择首帧"}
+            {image?.width && image.height ? ` · ${image.width}×${image.height}` : null}
           </span>
           <Button
             size="xs"
@@ -133,9 +135,9 @@ export function CanvasVideoNodeEditor({
             移除
           </Button>
         </div>
-      ) : (
+      ) : acceptsFrame ? (
         <p className="text-xs text-muted-foreground">也可将图片节点的输出连到此节点作为首帧。</p>
-      )}
+      ) : null}
       {image && image.mediaType !== "image/png" ? (
         <p className="text-xs text-amber-600">当前首帧须换成 PNG 图片。</p>
       ) : null}
@@ -145,6 +147,9 @@ export function CanvasVideoNodeEditor({
           {limits.maxBytes.toLocaleString()} 字节。
           {limits.aspectRatio
             ? `宽高比 ${limits.aspectRatio.min}–${limits.aspectRatio.max}。`
+            : null}
+          {specification?.format === "seconds-size"
+            ? "发送时自动适配输出尺寸，画幅不同时居中裁切。"
             : null}
         </p>
       ) : null}

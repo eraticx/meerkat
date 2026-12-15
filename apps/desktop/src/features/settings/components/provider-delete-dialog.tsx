@@ -1,13 +1,12 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { LoaderCircle } from "lucide-react";
 
-import type { ModelProvider } from "@meerkat/protocol";
-
 import { Button, buttonVariants } from "@/components/ui/button";
+import type { DeletingProviderState } from "@/features/settings/state/settings-store";
 import { t, useLocaleStore } from "@/lib/i18n";
 
 interface ProviderDeleteDialogProps {
-  readonly provider: ModelProvider | null;
+  readonly target: DeletingProviderState | null;
   /** Whether deleting this provider also resets the quick-task model to automatic. */
   readonly usedForQuickTasks: boolean;
   readonly isSaving: boolean;
@@ -22,7 +21,7 @@ interface ProviderDeleteDialogProps {
  * @returns A modal confirmation dialog, closed when no provider is selected.
  */
 export function ProviderDeleteDialog({
-  provider,
+  target,
   usedForQuickTasks,
   isSaving,
   onClose,
@@ -31,7 +30,7 @@ export function ProviderDeleteDialog({
   useLocaleStore((state) => state.locale);
   return (
     <AlertDialog.Root
-      open={provider !== null}
+      open={target !== null}
       onOpenChange={(open) => !open && !isSaving && onClose()}
     >
       <AlertDialog.Portal>
@@ -41,10 +40,14 @@ export function ProviderDeleteDialog({
             {t("删除提供商？")}
           </AlertDialog.Title>
           <AlertDialog.Description className="mt-1.5 text-sm leading-5 text-muted-foreground">
-            {t("“{name}”的凭证和 {count} 个模型将被永久删除。已经开始的回复不受影响。", {
-              name: provider?.name ?? "",
-              count: provider?.models.length ?? 0,
-            })}
+            {target?.kind === "unavailable"
+              ? t("将永久删除“{name}”的提供商配置，包括凭证和模型。", {
+                  name: target.provider.name ?? t("未命名提供商"),
+                })
+              : t("“{name}”的凭证和 {count} 个模型将被永久删除。已经开始的回复不受影响。", {
+                  name: target?.provider.name ?? "",
+                  count: target?.provider.models.length ?? 0,
+                })}
             {usedForQuickTasks ? (
               <span className="mt-2 block">{t("该模型用于快速任务，删除后将恢复自动选择")}</span>
             ) : null}

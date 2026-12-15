@@ -1,13 +1,18 @@
-import type { CanvasVideoGeneration, CanvasVideoNode } from "@meerkat/protocol";
+import {
+  resolveCanvasVideoParameters,
+  type CanvasVideoGeneration,
+  type CanvasVideoNode,
+} from "@meerkat/protocol";
 import { ArrowUp, History, LoaderCircle } from "lucide-react";
 import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
+import { formatModelEndpointLabel } from "@/lib/model-endpoints";
 import type { CanvasDocument } from "../hooks/use-canvas-document";
 import type { CanvasExecutionView } from "../hooks/use-canvas-execution";
-import { newVideoGeneration } from "../state/draft";
+import { newVideoGeneration, videoNodeFirstFrame } from "../state/draft";
 
-/** 编辑视频草稿并显式提交。保留首帧引用时由图片决定画幅。 */
+/** 按模型的提交格式编辑参数，保留草稿并阻止提交失效选项。 */
 export function CanvasVideoComposer({
   node,
   document,
@@ -33,8 +38,11 @@ export function CanvasVideoComposer({
     (item) => item.providerId === model.providerId && item.modelConfigId === model.modelConfigId,
   );
   const specification = selected?.specification;
-  const hasFirstFrame = document.draft.references.some((ref) => ref.targetNodeId === node.nodeId);
-  const operation = hasFirstFrame ? "first-frame-to-video" : "text-to-video";
+  const { reference, image } = videoNodeFirstFrame(document.draft, document.workflow, node.nodeId);
+  const hasFirstFrame = Boolean(reference);
+  const frameSize = image?.width && image.height ? `${image.width}x${image.height}` : undefined;
+  const output =
+    specification && resolveCanvasVideoParameters(parameters, specification, hasFirstFrame);
   const locked = Boolean(document.workflow?.lockedNodeIds.includes(node.nodeId));
   const disabled = locked || execution.busy;
   const change = (next: CanvasVideoGeneration) =>
@@ -51,21 +59,8 @@ export function CanvasVideoComposer({
       ...generation,
       actions: { "generate-video": { model, parameters: next } },
     });
-  const duration = parameters.durationSeconds ?? specification?.durationSeconds.default;
-  const ratio = parameters.aspectRatio ?? specification?.defaultAspectRatio;
-  const resolution = parameters.resolution ?? specification?.resolution;
-  const resolutions = specification
-    ? (specification.resolutions ?? [specification.resolution])
-    : [];
-  const validResolution = resolution !== undefined && resolutions.includes(resolution);
   const prompt = generation.prompt.trim();
   const maxPromptCharacters = specification?.maxPromptCharacters;
-  const durations = specification
-    ? Array.from(
-        { length: specification.durationSeconds.max - specification.durationSeconds.min + 1 },
-        (_, index) => specification.durationSeconds.min + index,
-      )
-    : [];
   const issue = [
     locked && "此节点的内容正被执行使用。",
     document.conflict && "请先解决草稿版本冲突。",
@@ -73,20 +68,18 @@ export function CanvasVideoComposer({
     execution.storageBlocked && "请先修复本地提交身份存储。",
     document.workflow?.summary?.closedAt === null && "项目执行槽已被占用。",
     !selected && (models.length ? "请选择视频模型。" : "请在设置中启用视频模型。"),
-    specification &&
-      !specification.operations.includes(operation) &&
-      "所选模型不支持当前视频生成模式。",
-    specification && (!duration || !durations.includes(duration)) && "请重新选择输出时长。",
-    specification && !validResolution && "请重新选择输出分辨率。",
-    specification &&
-      !hasFirstFrame &&
-      (!ratio || !specification.aspectRatios.includes(ratio)) &&
-      "请重新选择输出画幅。",
+    output?.issue,
+    image && image.mediaType !== "image/png" && "当前首帧须换成 PNG 图片。",
     !prompt && "请输入提示词。",
     maxPromptCharacters !== undefined &&
       [...prompt].length > maxPromptCharacters &&
       `提示词最多 ${maxPromptCharacters} 个字符。`,
   ].find(Boolean);
+  const hint =
+    issue ||
+    (output?.size && frameSize && frameSize !== output.size
+      ? `首帧会自动适配为 ${output.size.replace("x", "×")}，画幅不同会居中裁切。`
+      : undefined);
   return (
     <section
       aria-label={`编辑视频节点 ${node.config.title}`}
@@ -133,91 +126,81 @@ export function CanvasVideoComposer({
             {models.map((item, index) => (
               <option key={`${item.providerId}:${item.modelConfigId}`} value={index}>
                 {item.providerName} / {item.modelName}
+                {models.some(
+                  (other) =>
+                    other.providerId === item.providerId &&
+                    other.modelName === item.modelName &&
+                    other.endpointType !== item.endpointType,
+                )
+                  ? ` · ${formatModelEndpointLabel(item.endpointType)}`
+                  : ""}
               </option>
             ))}
           </select>
         </label>
-        {specification ? (
+        {specification && output ? (
           <>
-            <label className="grid gap-1 text-xs">
-              <span>时长</span>
-              <select
-                className="h-8 rounded-md border bg-background px-2"
-                disabled={disabled}
-                value={duration && durations.includes(duration) ? duration : ""}
-                onChange={(event) =>
-                  changeParameters({ ...parameters, durationSeconds: Number(event.target.value) })
+            <VideoChoice
+              label="时长"
+              options={output.durations}
+              value={output.durationSeconds}
+              disabled={disabled}
+              suffix=" 秒"
+              onChange={(durationSeconds) => changeParameters({ ...parameters, durationSeconds })}
+            />
+            {specification.format === "seconds-size" ? (
+              <VideoChoice
+                label="尺寸"
+                options={specification.sizes}
+                value={
+                  parameters.size && (parameters.resolution || parameters.aspectRatio)
+                    ? undefined
+                    : output.size
                 }
-              >
-                <option value="" disabled>
-                  请选择
-                </option>
-                {durations.map((seconds) => (
-                  <option key={seconds} value={seconds}>
-                    {seconds} 秒
-                  </option>
-                ))}
-              </select>
-            </label>
-            {hasFirstFrame ? (
-              <p className="pb-2 text-xs text-muted-foreground">画幅跟随首帧</p>
+                disabled={disabled}
+                onChange={(size) =>
+                  changeParameters({ durationSeconds: parameters.durationSeconds, size })
+                }
+              />
             ) : (
-              <label className="grid gap-1 text-xs">
-                <span>画幅</span>
-                <select
-                  className="h-8 rounded-md border bg-background px-2"
+              <>
+                {hasFirstFrame ? (
+                  <p className="pb-2 text-xs text-muted-foreground">画幅跟随首帧</p>
+                ) : (
+                  <VideoChoice
+                    label="画幅"
+                    options={specification.aspectRatios}
+                    value={output.aspectRatio}
+                    disabled={disabled}
+                    onChange={(aspectRatio) => changeParameters({ ...parameters, aspectRatio })}
+                  />
+                )}
+                <VideoChoice
+                  label="分辨率"
+                  options={output.resolutions ?? [specification.resolution]}
+                  value={parameters.size ? undefined : output.resolution}
                   disabled={disabled}
-                  value={ratio && specification.aspectRatios.includes(ratio) ? ratio : ""}
-                  onChange={(event) => {
-                    const aspectRatio = specification.aspectRatios.find(
-                      (item) => item === event.target.value,
-                    );
-                    if (aspectRatio) changeParameters({ ...parameters, aspectRatio });
-                  }}
-                >
-                  <option value="" disabled>
-                    请选择
-                  </option>
-                  {specification.aspectRatios.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {resolutions.length > 1 || !validResolution ? (
-              <label className="grid gap-1 text-xs">
-                <span>分辨率</span>
-                <select
-                  className="h-8 rounded-md border bg-background px-2"
-                  disabled={disabled}
-                  value={validResolution ? resolution : ""}
-                  onChange={(event) => {
-                    const next = resolutions.find((item) => item === event.target.value);
-                    if (next) changeParameters({ ...parameters, resolution: next });
-                  }}
-                >
-                  <option value="" disabled>
-                    请选择
-                  </option>
-                  {resolutions.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <span className="pb-2 text-xs text-muted-foreground">{resolution}</span>
+                  onChange={(resolution) =>
+                    changeParameters({
+                      durationSeconds: parameters.durationSeconds,
+                      aspectRatio: parameters.aspectRatio,
+                      resolution,
+                    })
+                  }
+                />
+              </>
             )}
           </>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" aria-expanded={settingsOpen} onClick={onSettings}>
-          {hasFirstFrame ? "管理首帧" : "设置首帧"}
-        </Button>
+        {hasFirstFrame ||
+        !specification ||
+        specification.operations.includes("first-frame-to-video") ? (
+          <Button size="sm" variant="outline" aria-expanded={settingsOpen} onClick={onSettings}>
+            {hasFirstFrame ? "管理首帧" : "设置首帧"}
+          </Button>
+        ) : null}
         <Button
           size="icon-sm"
           variant="ghost"
@@ -232,7 +215,7 @@ export function CanvasVideoComposer({
           size="icon"
           className="ml-auto rounded-xl"
           aria-label="发送"
-          aria-describedby={issue ? hintId : undefined}
+          aria-describedby={hint ? hintId : undefined}
           title={issue || "发送"}
           disabled={disabled || Boolean(issue) || !document.workflow}
           onClick={() => void execution.start("generate-video")}
@@ -240,11 +223,53 @@ export function CanvasVideoComposer({
           {execution.busy ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
         </Button>
       </div>
-      {issue ? (
+      {hint ? (
         <p id={hintId} role="status" className="text-xs text-muted-foreground">
-          {issue}
+          {hint}
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** 已失效的草稿值显示空选项，等待用户重新选择。 */
+function VideoChoice<T extends string | number>({
+  label,
+  options,
+  value,
+  disabled,
+  suffix = "",
+  onChange,
+}: {
+  readonly label: string;
+  readonly options: readonly T[];
+  readonly value: T | undefined;
+  readonly disabled: boolean;
+  readonly suffix?: string;
+  readonly onChange: (value: T) => void;
+}) {
+  return (
+    <label className="grid gap-1 text-xs">
+      <span>{label}</span>
+      <select
+        className="h-8 rounded-md border bg-background px-2"
+        disabled={disabled}
+        value={value !== undefined && options.includes(value) ? value : ""}
+        onChange={(event) => {
+          const next = options.find((item) => String(item) === event.target.value);
+          if (next !== undefined) onChange(next);
+        }}
+      >
+        <option value="" disabled>
+          请选择
+        </option>
+        {options.map((item) => (
+          <option key={item} value={item}>
+            {item}
+            {suffix}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

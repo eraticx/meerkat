@@ -1,18 +1,25 @@
 import { getVideoProviderAdapter, VideoProviderError } from "@meerkat/model-providers";
 import {
-  getVideoModelEndpoint,
+  canvasVideoSpecificationSchema,
+  defaultVideoOptions,
+  type CanvasVideoSpecification,
   type ModelProviderModel,
-  type VideoProvider,
+  type VideoModelEndpoint,
 } from "@meerkat/protocol";
 
-/** 校验视频连接能构造供应商请求，不读取凭证以外的数据或访问网络。 */
-export function hasValidVideoConnection(
-  provider: VideoProvider,
-  credential: { baseURL: string; apiKey?: string | undefined },
-): boolean {
+/** 按模型的实际端点选择适配器，提供商只共享连接。 */
+export function videoAdapterForEndpoint(endpoint: VideoModelEndpoint) {
+  return getVideoProviderAdapter(endpoint === "openai-videos" ? "openai" : "minimax-h3");
+}
+
+/** 两个视频端点共用 HTTPS 和凭证约束。只检查本地配置，不访问上游。 */
+export function hasValidVideoConnection(credential: {
+  baseURL: string;
+  apiKey?: string | undefined;
+}): boolean {
   if (!credential.apiKey?.trim() || /[\r\n]/u.test(credential.apiKey)) return false;
   try {
-    getVideoProviderAdapter(provider).resolveEndpoint(credential.baseURL);
+    videoAdapterForEndpoint("openai-videos").resolveEndpoint(credential.baseURL);
     return true;
   } catch (error) {
     if (error instanceof VideoProviderError) return false;
@@ -20,12 +27,22 @@ export function hasValidVideoConnection(
   }
 }
 
-/** 由服务商及关联 ID 解析内置规格。缺少适配器或匹配规格时返回 undefined。 */
+/** 解析模型的端点、规格和首帧限制。缺少原生预设或端点字段冲突时返回 undefined。 */
 export function describeConfiguredVideoModel(
-  provider: VideoProvider | undefined,
-  model: Pick<ModelProviderModel, "endpointType" | "modelId" | "videoProfileId">,
-) {
-  if (provider && model.endpointType === getVideoModelEndpoint(provider))
-    return getVideoProviderAdapter(provider).describeModel(model.videoProfileId ?? model.modelId);
-  return undefined;
+  model: Pick<ModelProviderModel, "endpointType" | "modelId" | "videoProfileId" | "videoOptions">,
+): CanvasVideoSpecification | undefined {
+  const { endpointType, modelId, videoProfileId, videoOptions } = model;
+  if (endpointType === "openai-videos" && !videoProfileId) {
+    const options = videoOptions ?? defaultVideoOptions();
+    const firstFrame = videoAdapterForEndpoint(endpointType).firstFrame;
+    return {
+      modelId,
+      name: modelId,
+      ...options,
+      ...(options.operations.includes("first-frame-to-video") && firstFrame ? { firstFrame } : {}),
+    };
+  }
+  if (endpointType !== "minimax-h3-videos" || videoOptions) return undefined;
+  const preset = videoAdapterForEndpoint(endpointType).describeModel(videoProfileId ?? modelId);
+  return preset && canvasVideoSpecificationSchema.parse({ ...preset, format: "minimax-h3" });
 }

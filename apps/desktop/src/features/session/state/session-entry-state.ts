@@ -92,12 +92,14 @@ export interface MergedSnapshotHistory {
 /**
  * 合并新快照与同会话已有渲染视图：
  * 1) 复用与 `entryReferences` 同 `(id, parentId)` 的不可变正文，避免重连断链；
- * 2) 仅在线性分支延续时保留已翻页加载的更早历史及游标，分叉/替换时自动丢弃；
+ * 2) 仅在线性分支延续且总条数未超过保留上限时保留已翻页加载的更早历史及游标，分叉/替换或超限时回退最新快照边界；
  * 3) 若新快照仍有未补齐引用导致断链，在旧视图可用时暂留旧叶节点并将目标写入 `pendingLeafId`。
  * @param snapshot - 后端下发的最新权威快照。
  * @param previous - 同一会话当前内存中的渲染视图，首次加载时为 `undefined`。
  * @returns 合并后的条目列表、安全叶节点、未补齐引用队列与分页元数据。
  */
+const MAX_MERGED_SNAPSHOT_ENTRIES = 200;
+
 export function mergeSnapshotHistory(
   snapshot: SessionSnapshot,
   previous: SessionView | undefined,
@@ -170,11 +172,12 @@ export function mergeSnapshotHistory(
     pageFirstParentId !== null &&
     hasAncestor(snapshot.leafId, previous.historyLeafId)
   ) {
+    const maxOlderCount = Math.max(0, MAX_MERGED_SNAPSHOT_ENTRIES - pageEntries.length);
     const olderReversed: PiSessionEntry[] = [];
     let reachedBoundary = false;
     let cursor: string | null = pageFirstParentId;
     const seen = new Set<string>();
-    while (cursor && !seen.has(cursor)) {
+    while (cursor && !seen.has(cursor) && olderReversed.length < maxOlderCount) {
       seen.add(cursor);
       const entry = previousById.get(cursor);
       if (!entry) break;

@@ -1,6 +1,6 @@
 {
   "name": "@meerkat/desktop",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "scripts": {
@@ -43,6 +43,7 @@
     "remark-breaks": "catalog:",
     "remark-gfm": "catalog:",
     "shadcn": "catalog:",
+    "shiki": "catalog:",
     "streamdown": "catalog:",
     "tailwind-merge": "catalog:",
     "tw-animate-css": "catalog:",

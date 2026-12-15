@@ -85,7 +85,8 @@ export function ImageResultCard({
               key={imageId}
               id={imageId}
               alt={`图片方案 ${index}：${description}`}
-              loading="eager"
+              previewWidth={960}
+              loading="lazy"
               onLoad={() => setSettledImageId(imageId)}
               onError={() => {
                 setSettledImageId(imageId);

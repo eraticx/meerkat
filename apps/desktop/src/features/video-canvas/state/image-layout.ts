@@ -1,7 +1,7 @@
 import type {
+  CanvasExecutionModelSnapshot,
   CanvasExecutionResult,
   CanvasImageNode,
-  CanvasModelSnapshot,
   CanvasVideoNode,
   CanvasWorkflow,
   VideoAsset,
@@ -60,7 +60,7 @@ export interface CanvasImageLayout extends CanvasImageDimensions {
   readonly tiles: readonly CanvasImageTileLayout[];
   readonly executionId: string | null;
   /** 主图所属生成批次的模型快照，导入和空节点无来源快照。 */
-  readonly model: CanvasModelSnapshot | null;
+  readonly model: CanvasExecutionModelSnapshot | null;
   readonly count: number;
   readonly expanded: boolean;
   readonly canExpand: boolean;

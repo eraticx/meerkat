@@ -15,7 +15,12 @@ export function useSessionTraces(sessionId: string | null, enabled: boolean, act
     historyPending = useRef(false);
 
   useEffect(() => {
-    if (!enabled || !sessionId) return;
+    if (!enabled || !sessionId) {
+      setData(null);
+      setLoading(false);
+      setLoadingHistory(false);
+      return;
+    }
     const controller = new AbortController();
     controllerRef.current = controller;
     let pending = false;

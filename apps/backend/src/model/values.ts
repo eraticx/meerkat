@@ -20,11 +20,7 @@ import type {
   ImageOperation,
 } from "@meerkat/protocol";
 
-import {
-  getModelProviderType,
-  getVideoModelEndpoint,
-  isChatModelEndpoint,
-} from "@meerkat/protocol";
+import { getModelProviderType, defaultVideoOptions, isChatModelEndpoint } from "@meerkat/protocol";
 import type { MeerkatConfig } from "../storage/config.js";
 import { describeConfiguredImageModel } from "./image-configuration.js";
 import { describeConfiguredVideoModel } from "./video-configuration.js";
@@ -117,6 +113,9 @@ export function toModelProviderModels(
           }
         : {}),
       ...(model.videoProfileId ? { videoProfileId: model.videoProfileId } : {}),
+      ...(model.endpointType === "openai-videos"
+        ? { videoOptions: model.videoOptions ?? defaultVideoOptions() }
+        : {}),
       enabled: model.enabled,
     };
   });
@@ -132,11 +131,11 @@ export function toModelProviderModels(
  * @throws {InvalidStoredModelConfigurationError} When a card or parameter is invalid.
  */
 export function toStoredModel(
-  provider: Pick<StoredProvider, "credential" | "imageProvider" | "videoProvider">,
+  provider: Pick<StoredProvider, "credential" | "imageProvider">,
   request: CreateModelProviderModelRequest & { endpointType: ModelEndpointType },
   currentModel?: StoredModel,
 ): StoredModel {
-  const { credential, imageProvider, videoProvider } = provider;
+  const { credential, imageProvider } = provider;
   const providerType = request.endpointType;
   if (
     providerType !== "openai-images" &&
@@ -146,13 +145,10 @@ export function toStoredModel(
   }
   if (providerType !== "openai-images" && request.imageSizes !== undefined)
     throw new InvalidStoredModelConfigurationError("仅图片模型可以配置像素尺寸。");
-  if (
-    request.videoProfileId !== undefined &&
-    (!videoProvider || providerType !== getVideoModelEndpoint(videoProvider))
-  )
-    throw new InvalidStoredModelConfigurationError(
-      "仅已选择视频服务商的视频模型可以关联内置规格。",
-    );
+  if (request.videoProfileId !== undefined && providerType !== "minimax-h3-videos")
+    throw new InvalidStoredModelConfigurationError("仅 MiniMax H3 视频模型可关联内置规格。");
+  if (request.videoOptions !== undefined && providerType !== "openai-videos")
+    throw new InvalidStoredModelConfigurationError("仅 OpenAI Videos 支持自定义视频参数。");
   if ((providerType === "anthropic" || providerType === "google") && !credential.apiKey) {
     throw new InvalidStoredModelConfigurationError("此端点类型需要提供商配置 API Key。");
   }
@@ -176,20 +172,26 @@ export function toStoredModel(
         request.videoProfileId === undefined && sameVideoModel
           ? currentModel.videoProfileId
           : (request.videoProfileId ?? undefined);
-      const preset = describeConfiguredVideoModel(videoProvider, {
+      const videoOptions =
+        request.videoOptions === undefined && sameVideoModel
+          ? currentModel.videoOptions
+          : (request.videoOptions ?? undefined);
+      const preset = describeConfiguredVideoModel({
         endpointType: providerType,
         modelId: request.modelId,
         videoProfileId,
+        videoOptions,
       });
-      if (videoProvider && !preset)
+      if (!preset)
         throw new InvalidStoredModelConfigurationError(
-          "请为接口模型 ID 选择当前服务商的内置规格。",
+          "请为接口模型 ID 选择 MiniMax H3 内置规格。",
         );
       return {
         endpointType: providerType,
         source: "custom",
         modelId: request.modelId,
-        label: preset?.modelId === request.modelId ? preset.name : request.modelId,
+        label: preset.modelId === request.modelId ? preset.name : request.modelId,
+        ...(videoOptions ? { videoOptions } : {}),
         ...(videoProfileId && videoProfileId !== request.modelId ? { videoProfileId } : {}),
         capabilities: [],
         thinkingLevels: [],

@@ -1,5 +1,4 @@
 import type * as MermaidPluginModule from "@streamdown/mermaid";
-import { code } from "@streamdown/code";
 import { cjk } from "@streamdown/cjk";
 import { math } from "@streamdown/math";
 import {
@@ -10,6 +9,7 @@ import {
 } from "streamdown";
 import remarkBreaks from "remark-breaks";
 
+import { markdownCodePlugin } from "./markdown-code-highlighter";
 import { parseLocalFileLink } from "@/lib/local-file-link";
 
 const FILE_LINK_PREFIX = "#meerkat-file-link=";
@@ -42,7 +42,7 @@ const mermaid: NonNullable<PluginConfig["mermaid"]> = {
 
 /** 共用预览与对话使用同一套插件；粗体裸链在 CJK 标点分离后修复。 */
 export const markdownPlugins = {
-  code,
+  code: markdownCodePlugin,
   cjk: { ...cjk, remarkPluginsAfter: [...cjk.remarkPluginsAfter, remarkStrongAutolinks] },
   math,
   mermaid,

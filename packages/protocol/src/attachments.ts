@@ -26,7 +26,7 @@ export const attachmentSchema = z
 
 export type Attachment = z.infer<typeof attachmentSchema>;
 
-/** 附件内容的会话范围；省略时仅访问暂存上传，ID 仅允许安全的 UUID 目录标识。 */
+/** 附件内容的会话范围与可选预览宽度；省略宽度返回完整原图，ID 仅允许安全的 UUID 目录标识。 */
 export const attachmentContentQuerySchema = z
   .object({
     sessionId: z
@@ -38,6 +38,7 @@ export const attachmentContentQuerySchema = z
         "Invalid attachment Session ID",
       )
       .optional(),
+    width: z.number().int().min(64).max(2048).optional(),
   })
   .strict();
 

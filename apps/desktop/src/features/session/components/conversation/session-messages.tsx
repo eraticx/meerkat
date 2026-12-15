@@ -19,6 +19,7 @@ import {
   type ConversationRowContext,
   type ToolGroupChoices,
 } from "./session-conversation-rows";
+import { useConversationRenderWindow } from "./conversation-render-window";
 import { useEventCallback } from "@/hooks/use-event-callback";
 import type { ResponseGroup } from "@/features/session/state/session-continuation";
 import { ConversationNavigation } from "./conversation-navigation";
@@ -227,7 +228,7 @@ function SessionMessageList({
     markScrollIntent,
     recordScroll,
     resumeLatest,
-    jumpToMessage,
+    jumpToMessage: scrollToConversationMessage,
     onUserMessageToggle: handleUserMessageToggle,
     onUserMessageResize: handleUserMessageResize,
   } = useConversationScroll({
@@ -236,6 +237,19 @@ function SessionMessageList({
     latestUserId: latestUserRowId,
     ready: !showLoading,
   });
+
+  const { renderWindow, attachViewport, pinnedHistoryIds } = useConversationRenderWindow(
+    viewport,
+    historyItems,
+    editingEntryId,
+  );
+  const jumpToMessage = useCallback(
+    (id: string) => {
+      renderWindow.ensureMounted(id);
+      return scrollToConversationMessage(id);
+    },
+    [renderWindow, scrollToConversationMessage],
+  );
 
   /** 顶部分页只负责请求，位置保留由 Scroller 的历史前插行为统一处理。 */
   const loadHistoryNearTop = useCallback(() => {
@@ -414,7 +428,7 @@ function SessionMessageList({
   return (
     <MessageScroller className="min-w-0 flex-1">
       <MessageScrollerViewport
-        ref={viewport}
+        ref={attachViewport}
         aria-label={t("对话消息")}
         onScroll={handleScroll}
         onPointerDownCapture={pauseForReading}
@@ -459,6 +473,8 @@ function SessionMessageList({
                 historyItems={historyItems}
                 streamingItems={streamingItems}
                 context={rowContext}
+                renderWindow={renderWindow}
+                pinnedHistoryIds={pinnedHistoryIds}
               />
               {showGenerating ? (
                 <MessageScrollerItem

@@ -22,22 +22,24 @@ import {
 import { ProviderList } from "@/features/settings/components/provider-list";
 import { ProviderDeleteDialog } from "@/features/settings/components/provider-delete-dialog";
 import { SettingsSidebar } from "@/features/settings/components/settings-sidebar";
+import { confirmProviderDeletion } from "@/features/settings/lib/provider-deletion";
 import { Button } from "@/components/ui/button";
 import {
   createModelProvider,
   createModelProviderModel,
-  deleteModelProvider,
   deleteModelProviderModel,
   getModelProvider,
   listModelProviderAvailableModels,
   listModelProviderModelCards,
   listModelProviders,
+  listUnavailableModelProviders,
   updateModelProvider,
   updateModelProviderModel,
 } from "@/lib/api/model-providers";
 import { getQuickModel } from "@/lib/api/quick-model";
 import {
   type DeletingModelState,
+  type DeletingProviderState,
   type ModelFormState,
   type ProviderFormState,
   useSettingsStore,
@@ -65,6 +67,7 @@ export function SettingsPage() {
   const targetModelId = searchParams.get("modelId");
   const {
     providers,
+    unavailableProviders,
     quick,
     selectedProviderId,
     providerFormState,
@@ -91,7 +94,7 @@ export function SettingsPage() {
     setField("modelFormState", update);
   const setDeletingModel = (update: SetStateAction<DeletingModelState | null>) =>
     setField("deletingModel", update);
-  const setDeletingProvider = (update: SetStateAction<ModelProvider | null>) =>
+  const setDeletingProvider = (update: SetStateAction<DeletingProviderState | null>) =>
     setField("deletingProvider", update);
   const setCatalogs = (
     update: SetStateAction<Readonly<Record<string, ListModelProviderModelCardsResponse>>>,
@@ -112,10 +115,18 @@ export function SettingsPage() {
   useEffect(() => {
     reset();
     const controller = new AbortController();
-    void Promise.all([listModelProviders(controller.signal), getQuickModel(controller.signal)])
-      .then(([{ providers: loadedProviders }, settings]) => {
+    void Promise.all([
+      listModelProviders(controller.signal),
+      listUnavailableModelProviders(controller.signal).catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(settingsErrorMessage(cause));
+        return [];
+      }),
+      getQuickModel(controller.signal),
+    ])
+      .then(([{ providers: loadedProviders }, loadedUnavailable, settings]) => {
         if (controller.signal.aborted) return;
         setProviders(loadedProviders);
+        setField("unavailableProviders", loadedUnavailable);
         setField("quick", settings.quick);
         setSelectedProviderId(loadedProviders[0]?.id ?? null);
       })
@@ -337,31 +348,6 @@ export function SettingsPage() {
     }
   };
 
-  const confirmProviderDeletion = async () => {
-    if (isSaving || !deletingProvider) return;
-    setError(null);
-    setIsSaving(true);
-    try {
-      await deleteModelProvider(deletingProvider.id);
-      if (quick?.providerId === deletingProvider.id) setField("quick", null);
-      const remainingProviders = providers.filter(({ id }) => id !== deletingProvider.id);
-      setProviders(remainingProviders);
-      if (selectedProviderId === deletingProvider.id) {
-        setSelectedProviderId(remainingProviders[0]?.id ?? null);
-      }
-      setCatalogs((current) =>
-        Object.fromEntries(Object.entries(current).filter(([id]) => id !== deletingProvider.id)),
-      );
-      setAvailableModels((current) => omitProviderEntry(current, deletingProvider.id));
-      setDeletingProvider(null);
-    } catch (cause) {
-      setDeletingProvider(null);
-      setError(settingsErrorMessage(cause));
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   const editedProvider = providerFormState?.kind === "edit" ? providerFormState.provider : null;
   const editedModel = modelFormState?.kind === "edit" ? modelFormState.model : null;
   const modelFormProvider = providers.find(({ id }) => id === modelFormState?.providerId);
@@ -385,6 +371,7 @@ export function SettingsPage() {
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
           <ProviderList
             providers={providers}
+            unavailableProviders={unavailableProviders}
             selectedProviderId={selectedProviderId}
             isLoading={isLoading}
             isSaving={isSaving}
@@ -398,7 +385,10 @@ export function SettingsPage() {
               setError(null);
             }}
             onEdit={(provider) => void editProvider(provider)}
-            onDelete={setDeletingProvider}
+            onDelete={(provider) => setDeletingProvider({ kind: "configured", provider })}
+            onDeleteUnavailable={(provider) =>
+              setDeletingProvider({ kind: "unavailable", provider })
+            }
           />
           <ModelList
             provider={selectedProvider}
@@ -488,8 +478,11 @@ export function SettingsPage() {
           onConfirm={() => void confirmModelDeletion()}
         />
         <ProviderDeleteDialog
-          provider={deletingProvider}
-          usedForQuickTasks={Boolean(deletingProvider && quick?.providerId === deletingProvider.id)}
+          target={deletingProvider}
+          usedForQuickTasks={
+            deletingProvider?.kind === "configured" &&
+            quick?.providerId === deletingProvider.provider.id
+          }
           isSaving={isSaving}
           onClose={() => setDeletingProvider(null)}
           onConfirm={() => void confirmProviderDeletion()}

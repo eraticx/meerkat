@@ -43,8 +43,7 @@ export function ModelList({
   onSelectAvailableModel,
 }: ModelListProps) {
   useLocaleStore((state) => state.locale);
-  const canLoadModels =
-    provider !== null && !provider.videoProvider && onLoadAvailableModels !== undefined;
+  const canLoadModels = provider !== null && onLoadAvailableModels !== undefined;
 
   return (
     <section aria-label={t("提供商模型")} className="flex min-h-0 min-w-0 flex-col">
@@ -117,7 +116,9 @@ export function ModelList({
                         status: model.enabled ? t("已启用") : t("已禁用"),
                         context:
                           model.type === "video"
-                            ? "Videos API"
+                            ? model.endpointType === "minimax-h3-videos"
+                              ? "/video_generation"
+                              : "seconds + size"
                             : formatContextLength(model.contextLength),
                       })}
                 </p>

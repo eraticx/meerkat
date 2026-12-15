@@ -10,6 +10,7 @@ import type {
   ImageProvider,
 } from "@meerkat/protocol";
 import {
+  defaultVideoOptions,
   isChatModelEndpoint,
   modelProviderEndpointTypes,
   modelThinkingLevelsSchema,
@@ -29,7 +30,7 @@ import {
   ModelParameterFields,
   readModelParameterValues,
 } from "./model-parameter-fields";
-import { VideoModelForm } from "./video-model-form";
+import { MiniMaxProfileFields, VideoOptionsFields } from "./video-model-form";
 
 const fieldClassName =
   "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60";
@@ -51,15 +52,13 @@ interface ModelFormProps {
 }
 
 /**
- * 按目录类型显示媒体规格或协议字段。已绑定视频服务商的模型由 Backend 派生协议。
+ * 按目录类型显示媒体规格或协议字段。文本和视频模型独立选择端点。
  * @param props - 提供商及图片服务商、已有模型、模型目录、凭证状态和保存回调。
  * @returns 模型配置表单；图片服务商仅展示，保存时保留内部端点契约。
  */
 export function ModelForm(props: ModelFormProps) {
   if (props.catalog.modelType === "image")
     return <ImageModelForm {...props} catalog={props.catalog} />;
-  if (props.catalog.modelType === "video" && props.catalog.videoModels.length)
-    return <VideoModelForm {...props} presets={props.catalog.videoModels} />;
   return <EndpointModelForm {...props} />;
 }
 
@@ -76,22 +75,32 @@ function EndpointModelForm({
   onSubmit,
 }: ModelFormProps) {
   useLocaleStore((state) => state.locale);
-  const endpoints =
-    providerType === "video"
-      ? (["openai-videos"] as const)
-      : modelProviderEndpointTypes[providerType];
+  const endpoints = modelProviderEndpointTypes[providerType];
   const initialEndpointType = model?.endpointType ?? endpoints[0];
   const [endpointType, setEndpointType] = useState<ModelEndpointType>(initialEndpointType);
   const [metadata, setMetadata] = useState({ endpointType: initialEndpointType, catalog });
   const [catalogError, setCatalogError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [modelId, setModelId] = useState(model?.modelId ?? initialModelId ?? "");
+  const [inputId, setModelId] = useState(model?.modelId ?? initialModelId);
+  const [profileId, setProfileId] = useState(model?.videoProfileId);
+  const [videoOptions, setVideoOptions] = useState(model?.videoOptions);
   const [isPrefilling, setIsPrefilling] = useState(!model);
   const isChatModel = isChatModelEndpoint(endpointType);
   const activeCatalog = metadata.endpointType === endpointType ? metadata.catalog : null;
-  const requiresApiKey = !hasApiKey && (endpointType === "anthropic" || endpointType === "google");
+  const presets = activeCatalog?.modelType === "video" ? activeCatalog.videoModels : [];
+  const preset =
+    presets.find((item) => item.modelId === (profileId ?? inputId?.trim())) ?? presets[0];
+  const modelId = inputId ?? preset?.modelId ?? "";
+  const requiresApiKey =
+    !hasApiKey &&
+    (endpointType === "anthropic" || endpointType === "google" || providerType === "video");
   const cannotSubmit =
-    isSaving || !activeCatalog || (isChatModel && isPrefilling) || requiresApiKey;
+    isSaving ||
+    !activeCatalog ||
+    (isChatModel && isPrefilling) ||
+    requiresApiKey ||
+    (providerType === "video" && !modelId.trim()) ||
+    (endpointType === "minimax-h3-videos" && !preset);
   const thinkingModelId = modelId.trim();
   const { reasoningSummary, ...generalParameters } =
     metadata.catalog.modelType === "chat" ? metadata.catalog.customParameterSchema.properties : {};
@@ -124,12 +133,18 @@ function EndpointModelForm({
       modelId: modelId.trim(),
       enabled: formData.get("enabled") === "on",
     };
-    if (activeCatalog.modelType !== "chat") {
-      onSubmit({
-        ...common,
-      });
+    if (activeCatalog.modelType === "video") {
+      if (endpointType === "openai-videos") {
+        onSubmit({ ...common, videoOptions: videoOptions ?? defaultVideoOptions() });
+      } else if (endpointType === "minimax-h3-videos" && preset) {
+        onSubmit({
+          ...common,
+          videoProfileId: common.modelId === preset.modelId ? null : preset.modelId,
+        });
+      }
       return;
     }
+    if (activeCatalog.modelType !== "chat") return;
     const thinkingLevels = modelThinkingLevelsSchema.parse(formData.getAll("thinkingLevels"));
     const rawMode = formData.get("thinkingMode");
     const thinkingMode = rawMode ? modelThinkingModeSchema.parse(rawMode) : undefined;
@@ -179,11 +194,32 @@ function EndpointModelForm({
         <CustomModelFields
           model={model}
           modelId={modelId}
-          onModelIdChange={setModelId}
+          onModelIdChange={(value) => {
+            setModelId(value);
+            if (presets.some((item) => item.modelId === value.trim())) setProfileId(value.trim());
+          }}
           disabled={isSaving}
           chatOnly={isChatModel}
-          placeholder={t("例如：custom-model")}
+          placeholder={t(isChatModel ? "例如：custom-model" : "填写服务商提供的模型 ID 或别名")}
         />
+        {activeCatalog?.modelType === "video" && endpointType === "openai-videos" ? (
+          <VideoOptionsFields
+            options={videoOptions ?? defaultVideoOptions()}
+            disabled={isSaving}
+            onChange={setVideoOptions}
+          />
+        ) : null}
+        {endpointType === "minimax-h3-videos" && preset ? (
+          <MiniMaxProfileFields
+            presets={presets}
+            preset={preset}
+            disabled={isSaving}
+            onChange={(next) => {
+              if (!modelId.trim() || modelId.trim() === preset.modelId) setModelId(next);
+              setProfileId(next);
+            }}
+          />
+        ) : null}
         {isChatModel ? (
           <>
             <ModelThinkingFields
@@ -224,10 +260,6 @@ function EndpointModelForm({
               disabled={isSaving || !activeCatalog}
             />
           </>
-        ) : endpointType === "openai-videos" ? (
-          <p className="text-xs text-muted-foreground">
-            {t("视频生成模型仅需配置模型 ID 和启用状态。")}
-          </p>
         ) : null}
       </div>
 

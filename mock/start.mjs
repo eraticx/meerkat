@@ -8,7 +8,8 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 
-import { createAgnesVideoMock } from "./model-providers/video/agnes/index.mjs";
+import { createMiniMaxH3VideoMock } from "./model-providers/video/minimax-h3/index.mjs";
+import { createOpenAIVideosMock } from "./model-providers/video/openai-videos/index.mjs";
 
 const host = "127.0.0.1";
 const port = 16_768;
@@ -97,17 +98,20 @@ async function startMock() {
 
   try {
     const { key, cert, caPath } = await createMockTls(directory);
-    const handleVideo = await createAgnesVideoMock(origin);
+    // 两套视频协议共用一个端口：先匹配 OpenAI Videos，再匹配 MiniMax H3 V2。
+    const handlers = [await createOpenAIVideosMock(origin), await createMiniMaxH3VideoMock(origin)];
     server = createServer({ key, cert }, (request, response) => {
-      void handleVideo(request, response)
-        .then(() => {
-          if (!response.writableEnded) response.writeHead(404).end();
-        })
-        .catch(() => {
-          if (response.destroyed) return;
-          if (response.headersSent) response.destroy();
-          else response.writeHead(500).end();
-        });
+      void (async () => {
+        for (const handle of handlers) {
+          await handle(request, response);
+          if (response.writableEnded || response.headersSent) return;
+        }
+        response.writeHead(404).end();
+      })().catch(() => {
+        if (response.destroyed) return;
+        if (response.headersSent) response.destroy();
+        else response.writeHead(500).end();
+      });
     });
     server.listen(port, host);
     await once(server, "listening");
@@ -157,7 +161,11 @@ async function main() {
       }
     }
     if (interrupted) return;
-    if (mock) process.stdout.write(`[mock] Agnes 视频 API 已启动 ${origin}/v1\n`);
+    if (mock) {
+      process.stdout.write(
+        `[mock] 视频 API 已启动 ${origin}/v1/videos（OpenAI Videos）与 ${origin}/v2（MiniMax H3）\n`,
+      );
+    }
 
     const env = mock ? { ...process.env, NODE_EXTRA_CA_CERTS: mock.caPath } : process.env;
     turbo = spawn(

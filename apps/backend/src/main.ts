@@ -19,7 +19,6 @@ import {
 } from "./server/http.js";
 import { resolveBackendSessionToken } from "./server/session-auth.js";
 import { initializeMeerkatStorage } from "./storage/initialize.js";
-import { MeerkatConfigStore } from "./storage/config-store.js";
 import { WorkspaceService } from "./workspace/service.js";
 import {
   closeRuntimeLogging,
@@ -106,7 +105,7 @@ async function startBackend(sessionToken: string | null): Promise<void> {
   startupStage = "services";
   const sessionRepository = new SessionRepository(storage.database);
   const imageRepository = new ImageGenerationRepository(storage.database);
-  const configStore = new MeerkatConfigStore(storage.paths.configFile, storage.config);
+  const { configStore } = storage;
   const agentService = new AgentService(configStore, storage.database);
   const modelProviderService = new ModelProviderService(configStore);
   const mcpServerService = new McpServerService(configStore);
@@ -174,10 +173,11 @@ async function startBackend(sessionToken: string | null): Promise<void> {
     sessionModels.runtime,
   );
   await videoCanvas.executions.recover();
+  const telemetrySettings = configStore.get().telemetry;
   const telemetry = new TelemetryService({
     file: storage.paths.telemetryDatabaseFile,
-    enabled: storage.config.telemetry?.enabled ?? true,
-    historyDays: storage.config.telemetry?.maxHistoryDays ?? 7,
+    enabled: telemetrySettings?.enabled ?? true,
+    historyDays: telemetrySettings?.maxHistoryDays ?? 7,
     diagnostic: (reasonCode) => telemetryLog.warn("Telemetry degraded", { reasonCode }),
   });
   const sessionRegistry = new SessionRegistry({
