@@ -3,17 +3,18 @@ import { randomUUID } from "node:crypto";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
-import type {
-  CreateSessionRequest,
-  SessionMode,
-  PermissionMode,
-  PiThinkingLevel,
-  QuotedUserMessage,
-  RespondSessionUiRequest,
-  Session,
-  SessionSnapshot,
-  RunAcceptance,
-  UpdateSessionRequest,
+import {
+  quotedMessageSummary,
+  type CreateSessionRequest,
+  type SessionMode,
+  type PermissionMode,
+  type PiThinkingLevel,
+  type QuotedUserMessage,
+  type RespondSessionUiRequest,
+  type Session,
+  type SessionSnapshot,
+  type RunAcceptance,
+  type UpdateSessionRequest,
 } from "@meerkat/protocol";
 
 import type { AttachmentService } from "../attachment/service.js";
@@ -314,7 +315,10 @@ export class SessionService {
       this.attachments.adoptUploads(sessionId, attachmentIds);
       const acceptance = await host.prompt(message, images, undefined, quoted, attachmentIds);
       if (acceptance.disposition === "accepted") {
-        this.titles.scheduleForAcceptedPrompt(host, quoted?.body ?? message);
+        this.titles.scheduleForAcceptedPrompt(
+          host,
+          quoted ? quotedMessageSummary(quoted) || message : message,
+        );
       }
       return acceptance;
     });
@@ -331,7 +335,10 @@ export class SessionService {
       this.titles.resetAttempt(sessionId);
       const acceptance = await host.replaceLastUserMessage(entryId, message, undefined, quoted);
       if (acceptance.disposition === "accepted") {
-        this.titles.scheduleForAcceptedPrompt(host, quoted?.body ?? message);
+        this.titles.scheduleForAcceptedPrompt(
+          host,
+          quoted ? quotedMessageSummary(quoted) || message : message,
+        );
       }
       return acceptance;
     });

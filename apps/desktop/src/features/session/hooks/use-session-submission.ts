@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { followUpSession, promptSession, steerSession } from "@meerkat/local-client";
+import { hasQuotedMessageInstruction } from "@meerkat/protocol";
 
 import {
   buildSessionBranch,
@@ -23,7 +24,9 @@ interface SessionSubmissionOptions {
   readonly canSubmit: boolean;
   readonly isMutating: boolean;
   readonly isSendingDraft: boolean;
-  readonly beginSubmission: () => ChatDraftSubmission | null;
+  readonly beginSubmission: (options?: {
+    readonly allowEmptyText?: boolean;
+  }) => ChatDraftSubmission | null;
   readonly quotes: readonly ResponseQuote[];
   readonly clearQuotes: () => void;
   readonly pending: ReturnType<typeof usePendingUserMessages>;
@@ -147,9 +150,14 @@ export function useSessionSubmission({
   const submit = async (mode: PendingUserMessage["mode"] = "prompt"): Promise<void> => {
     if (isMutating || isSendingDraft || hasPendingSubmission() || !canSubmit) return;
     if (mode !== "prompt" && !sessionId) return;
-    const submission = beginSubmission();
+    const allowEmptyText = hasQuotedMessageInstruction("", quotes);
+    const submission = beginSubmission({ allowEmptyText });
     if (!submission) return;
     const body = submission.text.trim();
+    if (!hasQuotedMessageInstruction(body, quotes)) {
+      submission.finish();
+      return;
+    }
     const message = createPendingUserMessage(
       sessionId,
       projectId,

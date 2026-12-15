@@ -204,19 +204,74 @@ export const setSessionNameRequestSchema = z
   .object({ name: z.string().trim().min(1).max(100) })
   .strict();
 
-export const quotedUserMessageSchema = z
+/** 单条引用摘录及可选内联批注；兼容旧版纯字符串引用。 */
+export const quotedReferenceSchema = z
   .object({
-    body: z.string().trim().min(1).max(1_000_000),
-    quotes: z.array(z.string().min(1).max(1_000_000)).min(1),
+    text: z.string().min(1).max(1_000_000),
+    comment: z.string().trim().min(1).max(1_000_000).optional(),
   })
   .strict();
 
+export const quotedReferenceEntrySchema = z.union([
+  z.string().min(1).max(1_000_000),
+  quotedReferenceSchema,
+]);
+
+export type QuotedReference = z.infer<typeof quotedReferenceSchema>;
+export type QuotedReferenceEntry = z.infer<typeof quotedReferenceEntrySchema>;
+
+/** 将协议中的纯字符串或结构化引用统一归一化为 `{ text, comment? }`。 */
+export function normalizeQuotedReference(entry: QuotedReferenceEntry): QuotedReference {
+  if (typeof entry === "string") return { text: entry };
+  const comment = entry.comment?.trim();
+  return comment ? { text: entry.text, comment } : { text: entry.text };
+}
+
+/** 判断引用消息是否具备可发送的用户指令（总正文非空或至少一条引用带批注）。 */
+export function hasQuotedMessageInstruction(
+  body: string,
+  quotes: readonly QuotedReferenceEntry[],
+): boolean {
+  if (body.trim().length > 0) return true;
+  return quotes.some((entry) => Boolean(normalizeQuotedReference(entry).comment));
+}
+
+const quotedUserMessageBaseSchema = z
+  .object({
+    body: z.string().trim().max(1_000_000),
+    quotes: z.array(quotedReferenceEntrySchema).min(1),
+  })
+  .strict();
+
+const quotedUserMessageInstructionCheck = (value: {
+  readonly body: string;
+  readonly quotes: readonly QuotedReferenceEntry[];
+}) => hasQuotedMessageInstruction(value.body, value.quotes);
+
+export const quotedUserMessageSchema = quotedUserMessageBaseSchema.refine(
+  quotedUserMessageInstructionCheck,
+  "引用消息必须包含正文或至少一条批注。",
+);
+
 /** Native Custom Entry associated with a persisted Pi user message, not model context. */
 export const QUOTED_USER_ENTRY_TYPE = "custom.user.quote";
-export const quotedUserEntryDataSchema = quotedUserMessageSchema.extend({
-  version: z.literal(1),
-  targetEntryId: z.string().min(1),
-});
+export const quotedUserEntryDataSchema = quotedUserMessageBaseSchema
+  .extend({
+    version: z.literal(1),
+    targetEntryId: z.string().min(1),
+  })
+  .refine(quotedUserMessageInstructionCheck, "引用消息必须包含正文或至少一条批注。");
+
+/** 提取引用消息用于标题、时间线和 Trace 摘要的用户指令文本；总正文为空时回退至首条批注。 */
+export function quotedMessageSummary(quoted: QuotedUserMessage): string {
+  const body = quoted.body.trim();
+  if (body) return body;
+  for (const entry of quoted.quotes) {
+    const comment = normalizeQuotedReference(entry).comment;
+    if (comment) return comment;
+  }
+  return "";
+}
 
 export const promptSessionRequestSchema = z
   .object({

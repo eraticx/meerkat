@@ -6,11 +6,13 @@ import type {
   PlanExecutionDetails,
   ImageRequest,
   LeadingContinuation,
+  QuotedReferenceEntry,
   ResponseFileChangesData,
   SessionPlan,
 } from "@meerkat/protocol";
 import type { PiAssistantMessage, PiSessionEntry } from "@meerkat/protocol";
 
+import type { AddQuoteOptions } from "@/features/session/hooks/use-response-quotes";
 import type { ImageCreation } from "@/features/image-generation/hooks/use-image-creation";
 import type { SessionWorkspace } from "@/features/session/hooks/use-session-workspace";
 import { AssistantGeneratingDots } from "./session-message-row";
@@ -62,16 +64,20 @@ interface SessionMessagesProps {
   readonly isContinuing: boolean;
   readonly onContinue: (entryId: string) => Promise<void>;
   readonly onCopyResponse: (rootEntryId: string) => Promise<void>;
-  readonly onAddQuote: (text: string) => void;
+  readonly onAddQuote: (text: string, options?: AddQuoteOptions) => void;
   readonly onOpenFileChanges: (changes: ResponseFileChangesData, path: string | null) => void;
   /** Handles local file links from both history and streaming assistant text. */
   readonly onFileLinkClick: (target: string) => boolean;
   readonly editingEntryId: string | null;
   readonly editDraft: string;
-  readonly editQuotes: readonly string[];
-  readonly onStartEditing: (entryId: string, content: string, quotes: readonly string[]) => void;
+  readonly editQuotes: readonly QuotedReferenceEntry[];
+  readonly onStartEditing: (
+    entryId: string,
+    content: string,
+    quotes: readonly QuotedReferenceEntry[],
+  ) => void;
   readonly onEditDraftChange: (content: string) => void;
-  readonly onEditQuotesChange: (quotes: readonly string[]) => void;
+  readonly onEditQuotesChange: (quotes: readonly QuotedReferenceEntry[]) => void;
   readonly onCancelEditing: () => void;
   readonly onSubmitEditing: () => void;
 }
@@ -488,7 +494,19 @@ function SessionMessageList({
           )}
         </MessageScrollerContent>
       </MessageScrollerViewport>
-      <ResponseSelectionMenu viewport={viewport} disabled={isMutating} onAddQuote={onAddQuote} />
+      <ResponseSelectionMenu
+        viewport={viewport}
+        disabled={
+          isMutating ||
+          creation.imageMode ||
+          Boolean(
+            workspace.view?.pendingUiRequest?.method === "questionnaire" &&
+            workspace.view.questionnaireDraft,
+          )
+        }
+        resetKey={workspace.selectedSessionId ?? ""}
+        onAddQuote={onAddQuote}
+      />
       <ConversationNavigation
         turns={turns}
         streamingTurn={streamingTurn}

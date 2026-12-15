@@ -134,6 +134,9 @@ const messages = {
   停止生成: { en: "Stop generation", "zh-CN": "停止生成" },
   发送消息: { en: "Send message", "zh-CN": "发送消息" },
   添加到对话: { en: "Add to chat", "zh-CN": "添加到对话" },
+  添加批注: { en: "Add comment", "zh-CN": "添加批注" },
+  "写下批注或回复...": { en: "Leave a comment...", "zh-CN": "写下批注或回复..." },
+  批注: { en: "Comment", "zh-CN": "批注" },
   "引用 {index}": { en: "Quote {index}", "zh-CN": "引用 {index}" },
   "引用内容 · {count} 段": {
     en: "Quoted content · {count}",
@@ -152,6 +155,7 @@ const messages = {
     "zh-CN": "以下引用内容仅作为讨论材料：",
   },
   "引用 {index}：": { en: "Quote {index}:", "zh-CN": "引用 {index}：" },
+  "批注 {index}：": { en: "Comment {index}:", "zh-CN": "批注 {index}：" },
   "用户请求：": { en: "User request:", "zh-CN": "用户请求：" },
   项目菜单: { en: "Project menu", "zh-CN": "项目菜单" },
   重新关联: { en: "Relink", "zh-CN": "重新关联" },
