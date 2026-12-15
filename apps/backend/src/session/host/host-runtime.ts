@@ -35,6 +35,7 @@ import type { SessionUiBridge } from "./ui-bridge.js";
 import type { SessionTaskRuntime } from "../tasks/task-runtime.js";
 import { createTaskContextExtension } from "../tasks/task-context.js";
 import { createUserImageMessageExtension } from "./user-image-messages.js";
+import { createPromptModelSectionExtension } from "./prompt-model-section.js";
 
 /** Host 持有资源及重绑定状态；此工厂仅装配当前 Pi 模型、权限、工具和扩展。 */
 interface HostRuntimeConfig {
@@ -199,6 +200,7 @@ export async function createHostRuntime(
           : []),
         createImageRequestExtension(config.imageRequests, () => config.host.models.images.list()),
         createUserImageMessageExtension(config.queuedInputText),
+        createPromptModelSectionExtension(config.host.models),
       ],
       appendSystemPrompt: prompts,
       noThemes: true,
