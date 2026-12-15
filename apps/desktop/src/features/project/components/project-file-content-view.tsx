@@ -40,9 +40,9 @@ export function ProjectFileContentView({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!active) return;
     setPreview(null);
     setError(null);
+    if (!active) return;
     if (!projectId) return;
     const controller = new AbortController();
     void getProjectFilePreview(projectId, path, controller.signal, worktreePath)
@@ -63,6 +63,7 @@ export function ProjectFileContentView({
     return () => controller.abort();
   }, [projectId, worktreePath, path, active, navigationId, missingFileMessage]);
 
+  if (!active) return null;
   if (!projectId || error) {
     return (
       <div

@@ -43,6 +43,7 @@
     "remark-breaks": "catalog:",
     "remark-gfm": "catalog:",
     "shadcn": "catalog:",
+    "shiki": "catalog:",
     "streamdown": "catalog:",
     "tailwind-merge": "catalog:",
     "tw-animate-css": "catalog:",

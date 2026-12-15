@@ -75,6 +75,7 @@ export function FileTabPage({
 export function TraceTabPage({ context, active }: RightTabPageProps) {
   useTranslation();
   const traces = useSessionTraces(context.sessionId, active, context.isRunning);
+  if (!active) return null;
   if (!context.sessionId)
     return (
       <p role="status" className="p-6 text-sm text-muted-foreground">

@@ -123,6 +123,9 @@ catalogs:
     shadcn:
       specifier: 4.13.0
       version: 4.13.0
+    shiki:
+      specifier: 4.6.0
+      version: 4.6.0
     streamdown:
       specifier: 2.7.1
       version: 2.7.1
@@ -383,6 +386,9 @@ importers:
       shadcn:
         specifier: 'catalog:'
         version: 4.13.0(typescript@6.0.2)
+      shiki:
+        specifier: 'catalog:'
+        version: 4.6.0
       streamdown:
         specifier: 'catalog:'
         version: 2.7.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)

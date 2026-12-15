@@ -27,7 +27,7 @@ export function validateImageBytes(
     throw new ImageOutputValidationError("ENCODING");
   if (!hasCompleteContainer(bytes, image.mimeType))
     throw new ImageOutputValidationError("CONTAINER");
-  const dimensions = readDimensions(bytes, image.mimeType);
+  const dimensions = readImageDimensions(bytes, image.mimeType);
   if (
     !dimensions ||
     dimensions.width < 1 ||
@@ -124,7 +124,8 @@ function hasCompleteGif(bytes: Buffer): boolean {
   return false;
 }
 
-function readDimensions(
+/** 仅解析图片容器头部以获取像素宽高，不触发完整像素解码。 */
+export function readImageDimensions(
   bytes: Buffer,
   mediaType: string,
 ): { width: number; height: number } | null {

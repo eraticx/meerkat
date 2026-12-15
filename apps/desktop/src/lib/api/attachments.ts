@@ -35,15 +35,31 @@ export async function deletePendingAttachment(attachmentId: string): Promise<voi
  *
  * @param attachmentId - Public attachment UUID.
  * @param sessionId - 所属会话；省略时仅访问上传暂存区。
+ * @param width - 可选预览图最大宽度（像素）；省略时返回完整原图。
  * @returns Loopback image URL.
  */
-export function attachmentContentUrl(attachmentId: string, sessionId?: string | null): string {
-  return buildBackendUrl(attachmentContentPath(attachmentId, sessionId), true);
+export function attachmentContentUrl(
+  attachmentId: string,
+  sessionId?: string | null,
+  width?: number,
+): string {
+  return buildBackendUrl(attachmentContentPath(attachmentId, sessionId, width), true);
 }
 
 /** 构造同一文件内容接口的相对路径，供预览与下载共用会话范围。 */
-export function attachmentContentPath(attachmentId: string, sessionId?: string | null): string {
-  const query = attachmentContentQuerySchema.parse({ sessionId: sessionId ?? undefined });
+export function attachmentContentPath(
+  attachmentId: string,
+  sessionId?: string | null,
+  width?: number,
+): string {
+  const query = attachmentContentQuerySchema.parse({
+    sessionId: sessionId ?? undefined,
+    width,
+  });
   const path = `/api/attachments/${encodeURIComponent(attachmentId)}/content`;
-  return query.sessionId ? `${path}?sessionId=${encodeURIComponent(query.sessionId)}` : path;
+  const params = new URLSearchParams();
+  if (query.sessionId) params.set("sessionId", query.sessionId);
+  if (query.width !== undefined) params.set("width", String(query.width));
+  const search = params.toString();
+  return search ? `${path}?${search}` : path;
 }

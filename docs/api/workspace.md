@@ -48,7 +48,7 @@ Desktop 在输入框下方的项目与分支之间显示工作位置菜单，提
 
 ```text
 POST   /api/attachments?fileName=<encoded-name>
-GET    /api/attachments/:attachmentId/content?sessionId=<session-id>
+GET    /api/attachments/:attachmentId/content?sessionId=<session-id>&width=<px>
 DELETE /api/attachments/:attachmentId
 ```
 
@@ -58,7 +58,7 @@ prompt 通过 `attachmentIds` 将上传归入会话。上传先保存在 `upload
 
 原生 Pi Entry 保存附件 ID 和元数据清单，调用模型时临时还原 ImageContent。没有 Entry 级引用表、临时持有者或按引用回收；会话内未使用的文件也保留到会话删除。fork 按继承清单复制元数据和文件，保留历史附件 ID，删除原会话不影响副本。
 
-content 接口传 `sessionId` 时读取该会话副本或尚未归档的上传；不传时只读取暂存上传，不回退到其他会话。DELETE 只删除未归档上传；已归档文件随会话目录统一删除。启动清理仅处理超过 24 小时的暂存上传。图片编辑来源仍须出现在当前分支的消息清单中。历史 Base64 图片仍可读取。
+content 接口传 `sessionId` 时读取该会话副本或尚未归档的上传；不传时只读取暂存上传，不回退到其他会话。可选查询参数 `width`（64–2048 整数像素）按需返回等比缩放的列表预览图（GIF、原图不宽于 `width` 或缩放异常时回退原图），省略 `width` 返回完整原图。DELETE 只删除未归档上传；已归档文件随会话目录统一删除。启动清理仅处理超过 24 小时的暂存上传。图片编辑来源仍须出现在当前分支的消息清单中。历史 Base64 图片仍可读取。
 
 ## 错误语义
 

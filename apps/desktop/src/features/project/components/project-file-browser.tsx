@@ -39,6 +39,7 @@ export function ProjectFileBrowser({
   const title = `${t("文件浏览器")}${name ? ` · ${name}` : ""}`;
   useEffect(() => onTitleChange(title), [onTitleChange, title]);
 
+  if (!active) return null;
   if (!project)
     return (
       <div role="status" className="p-6 text-sm text-muted-foreground">

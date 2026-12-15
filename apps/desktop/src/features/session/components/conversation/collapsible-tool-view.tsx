@@ -281,8 +281,9 @@ export function CollapsibleToolView({
   const command = presentation.command;
   const Icon = ICONS[presentation.icon];
   const result = tool.status === "completed" ? tool.result : (tool.partialResult ?? tool.result);
-  const output = getResultContent(result);
-  const imageIds = tool.hideImages ? [] : collectImageIds(result);
+  // 收起态不展示结果面板，避免每次渲染拼接大段输出并递归扫描图片引用。
+  const output = isOpen ? getResultContent(result) : "";
+  const imageIds = isOpen && !tool.hideImages ? collectImageIds(result) : [];
 
   return (
     <Trace className="my-1 gap-1" data-response-quote-excluded>

@@ -64,6 +64,7 @@ catalog:
   "@streamdown/mermaid": 1.0.3
   "@shadcn/react": 0.3.1
   katex: 0.16.47
+  shiki: 4.6.0
 
 overrides:
   undici: 8.12.4

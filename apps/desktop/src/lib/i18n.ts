@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { defaultModelMessages } from "./i18n-default-models";
+import { createDomTextTranslator } from "./i18n-dom-translate";
 import { extraMessages } from "./i18n-extra";
 import { gitMessages } from "./i18n-git";
 import { planningMessages } from "./i18n-planning";
@@ -467,43 +468,11 @@ export function t(
     : template;
 }
 
+const domTextTranslator = createDomTextTranslator(allMessages);
+
 /** Translates a DOM string when it is one of the registered UI messages. */
 export function translateText(value: string, locale: Locale): string {
-  const trimmed = value.trim();
-  if (!trimmed) return value;
-  for (const [key, message] of Object.entries(allMessages)) {
-    const translated = typeof message === "string" ? message : message[locale];
-    const source =
-      typeof message === "string" ? message : message[locale === "en" ? "zh-CN" : "en"];
-    if (trimmed === source) return value.replace(source, translated);
-    if (trimmed === key && locale === "en") return value.replace(key, translated);
-  }
-  const patterns: ReadonlyArray<readonly [RegExp, string]> =
-    locale === "en"
-      ? [
-          [/^第 (\d+) 次变更$/u, "Change $1"],
-          [/^文件变更 · (\d+) 个文件$/u, "File changes · $1 files"],
-          [/^(\d+) 个文件已更改$/u, "$1 files changed"],
-          [/^已完成 (\d+)\/(\d+)$/u, "$1/$2 completed"],
-          [/^已选择 (\d+) 个$/u, "$1 selected"],
-          [/^(\d+) 个问题$/u, "$1 questions"],
-          [/^(\d+) 个待办$/u, "$1 tasks"],
-          [/^第 (\d+) \/ (\d+) 步$/u, "Step $1 / $2"],
-        ]
-      : [
-          [/^Change (\d+)$/u, "第 $1 次变更"],
-          [/^File changes · (\d+) files$/u, "文件变更 · $1 个文件"],
-          [/^(\d+) files changed$/u, "$1 个文件已更改"],
-          [/^(\d+)\/(\d+) completed$/u, "已完成 $1/$2"],
-          [/^(\d+) selected$/u, "已选择 $1 个"],
-          [/^(\d+) questions$/u, "$1 个问题"],
-          [/^(\d+) tasks$/u, "$1 个待办"],
-          [/^Step (\d+) \/ (\d+)$/u, "第 $1 / $2 步"],
-        ];
-  for (const [pattern, replacement] of patterns) {
-    if (pattern.test(trimmed)) return value.replace(trimmed, trimmed.replace(pattern, replacement));
-  }
-  return value;
+  return domTextTranslator(value, locale);
 }
 
 /** Formats a number according to the selected UI locale. */

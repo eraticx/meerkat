@@ -41,7 +41,9 @@ export function ComposerAttachments({ workspace }: { readonly workspace: Session
                 className="size-full cursor-zoom-in overflow-hidden rounded-lg outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <img
-                  src={attachmentContentUrl(attachment.id, workspace.selectedSessionId)}
+                  loading="lazy"
+                  decoding="async"
+                  src={attachmentContentUrl(attachment.id, workspace.selectedSessionId, 288)}
                   alt={attachment.fileName}
                   className="size-full object-cover"
                 />

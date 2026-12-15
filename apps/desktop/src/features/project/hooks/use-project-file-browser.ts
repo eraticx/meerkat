@@ -52,6 +52,17 @@ export function useProjectFileBrowser(
   const files = search?.key === searchKey ? search.files : [];
 
   useEffect(() => {
+    if (active) return;
+    completedDirectory.current = "";
+    completedSearch.current = "";
+    setListing(null);
+    setSearch(null);
+    setOffset(0);
+    setError(null);
+    setLoading(false);
+  }, [active]);
+
+  useEffect(() => {
     if (!active || selectedPath) {
       setLoading(false);
       return;

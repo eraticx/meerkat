@@ -45,6 +45,13 @@ import {
   viewFromSnapshot,
   type SessionRuntimeViewState,
 } from "./session-runtime-view";
+import {
+  dropUnknownSessionViews,
+  MAX_RETAINED_SESSION_VIEWS,
+  pruneSessionViews,
+  touchRecentViews,
+} from "./session-view-retention";
+export { MAX_RETAINED_SESSION_VIEWS };
 
 export interface SessionView extends SessionUiState, SessionRuntimeViewState, SessionPlanState {
   /** 是否已收到历史快照；运行状态轮询创建的空视图不代表对话已加载。 */
@@ -81,6 +88,8 @@ interface SessionState {
   sessions: Session[];
   selectedSessionId: string | null;
   views: Readonly<Record<string, SessionView>>;
+  /** 按最近访问顺序排列的会话 ID（最新在前），用于淘汰非活跃完整视图。 */
+  recentViewIds: readonly string[];
   setSessions: (sessions: Session[]) => void;
   prependHistory: (sessionId: string, cursor: string, page: SessionHistory) => void;
   upsertSession: (session: Session) => void;
@@ -153,7 +162,20 @@ export const useSessionStore = create<SessionState>()((set) => ({
   sessions: [],
   selectedSessionId: null,
   views: {},
-  setSessions: (sessions) => set({ sessions }),
+  recentViewIds: [],
+  setSessions: (sessions) =>
+    set((state) => {
+      const knownIds = new Set(sessions.map(({ sessionId }) => sessionId));
+      const recentViewIds = state.recentViewIds.filter((id) => knownIds.has(id));
+      const knownViews = dropUnknownSessionViews(state.views, knownIds, state.selectedSessionId);
+      const views = pruneSessionViews(
+        knownViews,
+        recentViewIds,
+        state.selectedSessionId,
+        emptyView,
+      );
+      return { sessions, views, recentViewIds };
+    }),
   prependHistory: (sessionId, cursor, page) =>
     set((state) => {
       const view = state.views[sessionId];
@@ -211,24 +233,40 @@ export const useSessionStore = create<SessionState>()((set) => ({
       const views = Object.fromEntries(
         Object.entries(state.views).filter(([viewSessionId]) => viewSessionId !== sessionId),
       );
+      const recentViewIds = state.recentViewIds.filter((id) => id !== sessionId);
       const sessions = state.sessions.filter((session) => session.sessionId !== sessionId);
+      const selectedSessionId =
+        state.selectedSessionId === sessionId
+          ? (sessions[0]?.sessionId ?? null)
+          : state.selectedSessionId;
+      const nextRecent = touchRecentViews(recentViewIds, selectedSessionId);
       return {
         sessions,
-        views,
-        selectedSessionId:
-          state.selectedSessionId === sessionId
-            ? (sessions[0]?.sessionId ?? null)
-            : state.selectedSessionId,
+        views: pruneSessionViews(views, nextRecent, selectedSessionId, emptyView),
+        recentViewIds: nextRecent,
+        selectedSessionId,
       };
     }),
-  selectSession: (selectedSessionId) => set({ selectedSessionId }),
+  selectSession: (selectedSessionId) =>
+    set((state) => {
+      const recentViewIds = touchRecentViews(state.recentViewIds, selectedSessionId);
+      const views = pruneSessionViews(state.views, recentViewIds, selectedSessionId, emptyView);
+      return { selectedSessionId, recentViewIds, views };
+    }),
   setConnected: (sessionId, isConnected) =>
-    set((state) => ({
-      views: {
+    set((state) => {
+      const updated: Record<string, SessionView> = {
         ...state.views,
         [sessionId]: { ...(state.views[sessionId] ?? emptyView()), isConnected },
-      },
-    })),
+      };
+      const recentViewIds = isConnected
+        ? touchRecentViews(state.recentViewIds, sessionId)
+        : state.recentViewIds;
+      const views = isConnected
+        ? updated
+        : pruneSessionViews(updated, recentViewIds, state.selectedSessionId, emptyView);
+      return { views, recentViewIds };
+    }),
   setActive: (sessionId, isActive) =>
     set((state) => ({
       views: {
@@ -363,9 +401,11 @@ function reduceSessionFrames(
   state: SessionState,
   sessionId: string,
   frames: readonly SessionDisplayFrame[],
-): SessionState | Pick<SessionState, "sessions" | "views"> {
+): SessionState | Pick<SessionState, "sessions" | "views" | "recentViewIds"> {
   let sessions = state.sessions;
   let views = state.views;
+  let recentViewIds = state.recentViewIds;
+  let didSnapshot = false;
   for (const frame of frames) {
     if (
       frame.event === "runtime_control" ||
@@ -388,6 +428,8 @@ function reduceSessionFrames(
         ...views,
         [sessionId]: viewFromSnapshot(snapshot, views[sessionId]),
       };
+      recentViewIds = touchRecentViews(recentViewIds, sessionId);
+      didSnapshot = true;
       continue;
     }
     const current = views[sessionId] ?? emptyView();
@@ -450,7 +492,14 @@ function reduceSessionFrames(
             };
     if (next !== current) views = { ...views, [sessionId]: next };
   }
-  return sessions === state.sessions && views === state.views ? state : { sessions, views };
+  if (didSnapshot) {
+    views = pruneSessionViews(views, recentViewIds, state.selectedSessionId, emptyView);
+  }
+  return sessions === state.sessions &&
+    views === state.views &&
+    recentViewIds === state.recentViewIds
+    ? state
+    : { sessions, views, recentViewIds };
 }
 
 /** Reduces live calls, measuring waiting locally and keeping Pi's final execution duration. */
