@@ -18,6 +18,31 @@ export const videoModelMessages = {
   },
   "时长（秒）": { en: "Duration (seconds)", "zh-CN": "时长（秒）" },
   输出尺寸: { en: "Output size", "zh-CN": "输出尺寸" },
+  "手动添加时长和尺寸，是否可用取决于服务商。": {
+    en: "Durations and sizes are added manually; availability depends on the provider.",
+    "zh-CN": "手动添加时长和尺寸，是否可用取决于服务商。",
+  },
+  秒数: { en: "Seconds", "zh-CN": "秒数" },
+  宽度: { en: "Width", "zh-CN": "宽度" },
+  高度: { en: "Height", "zh-CN": "高度" },
+  "添加{option}": { en: "Add {option}", "zh-CN": "添加{option}" },
+  "删除{option} {value}": { en: "Remove {option} {value}", "zh-CN": "删除{option} {value}" },
+  "请输入 1–{max} 的整数秒。": {
+    en: "Enter whole seconds between 1 and {max}.",
+    "zh-CN": "请输入 1–{max} 的整数秒。",
+  },
+  "宽高各须为 100–9999 的整数。": {
+    en: "Width and height must each be a whole number between 100 and 9999.",
+    "zh-CN": "宽高各须为 100–9999 的整数。",
+  },
+  "该选项已在列表中。": {
+    en: "This option is already in the list.",
+    "zh-CN": "该选项已在列表中。",
+  },
+  "最多可配置 {max} 个选项。": {
+    en: "At most {max} options can be configured.",
+    "zh-CN": "最多可配置 {max} 个选项。",
+  },
   "默认{option}": { en: "Default {option}", "zh-CN": "默认{option}" },
   "首帧会自动适配所选输出尺寸。": {
     en: "The first frame is automatically fitted to the selected output size.",

@@ -11,23 +11,22 @@ export type VideoProvider = z.infer<typeof videoProviderSchema>;
 export const videoOperationSchema = z.enum(["text-to-video", "first-frame-to-video"]);
 export const videoModelAspectRatioSchema = z.enum(["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]);
 export const videoResolutionSchema = z.enum(["480P", "720P", "768P", "1080P", "2K"]);
-
-/** 标准 size 的候选值，只有模型选中的子集可提交。 */
-export const videoPixelSizeSchema = z.enum([
-  "1280x720",
-  "720x1280",
-  "1344x768",
-  "768x1344",
-  "1792x1024",
-  "1024x1792",
-  "1920x1080",
-  "1080x1920",
-  "1024x1024",
-]);
-export type VideoPixelSize = z.infer<typeof videoPixelSizeSchema>;
 export type VideoOperation = z.infer<typeof videoOperationSchema>;
 export type VideoModelAspectRatio = z.infer<typeof videoModelAspectRatioSchema>;
 export type VideoResolution = z.infer<typeof videoResolutionSchema>;
+
+/** 单个时长取值上限，是否可用由上游接口决定。 */
+export const MAX_VIDEO_DURATION_SECONDS = 60;
+/** 单个模型最多可配置的时长选项数。 */
+export const MAX_VIDEO_DURATION_CHOICES = 60;
+/** 单个模型最多可配置的输出尺寸数。 */
+export const MAX_VIDEO_SIZE_CHOICES = 32;
+
+/** 输出尺寸采用 WIDTHxHEIGHT，宽高各 3–4 位正整数，与适配器发送格式一致。 */
+export const videoPixelSizeSchema = z
+  .string()
+  .regex(/^[1-9]\d{2,3}x[1-9]\d{2,3}$/u, "请输入有效的像素宽高，例如 1280x720。");
+export type VideoPixelSize = z.infer<typeof videoPixelSizeSchema>;
 
 function uniqueChoices<T extends z.ZodType>(item: T, limit: number) {
   return z
@@ -37,15 +36,15 @@ function uniqueChoices<T extends z.ZodType>(item: T, limit: number) {
     .refine((values) => new Set(values).size === values.length, "选项不能重复。");
 }
 
-const seconds = z.int().min(1).max(30);
-/** OpenAI Videos 固定使用秒数和像素尺寸；默认项必须属于模型声明的可选值。 */
+const seconds = z.int().min(1).max(MAX_VIDEO_DURATION_SECONDS);
+/** OpenAI Videos 使用秒数和像素尺寸；选项由设置页手动添加，默认项必须属于模型声明的可选值。 */
 export const videoOptionsSchema = z
   .object({
     format: z.literal("seconds-size"),
     operations: uniqueChoices(videoOperationSchema, videoOperationSchema.options.length),
-    durations: uniqueChoices(seconds, 30),
+    durations: uniqueChoices(seconds, MAX_VIDEO_DURATION_CHOICES),
     defaultDuration: seconds,
-    sizes: uniqueChoices(videoPixelSizeSchema, videoPixelSizeSchema.options.length),
+    sizes: uniqueChoices(videoPixelSizeSchema, MAX_VIDEO_SIZE_CHOICES),
     defaultSize: videoPixelSizeSchema,
   })
   .strict()

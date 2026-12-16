@@ -6,18 +6,9 @@ import { URL } from "node:url";
 const MAX_REQUEST_BYTES = 34 * 1024 * 1024;
 const MAX_PROMPT_CHARACTERS = 32_000;
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-const SECONDS_PATTERN = /^(?:[1-9]|[12][0-9]|30)$/u;
-const SIZES = new Set([
-  "1280x720",
-  "720x1280",
-  "1344x768",
-  "768x1344",
-  "1792x1024",
-  "1024x1792",
-  "1920x1080",
-  "1080x1920",
-  "1024x1024",
-]);
+const SECONDS_PATTERN = /^(?:[1-9]|[1-5][0-9]|60)$/u;
+/** 与协议一致的像素尺寸格式；具体是否受支持由上游接口决定。 */
+const SIZE_PATTERN = /^[1-9]\d{2,3}x[1-9]\d{2,3}$/u;
 
 /** @typedef {{seconds: string; size: string}} VideoParameters */
 
@@ -215,7 +206,7 @@ function validateRequest({ fields }) {
   if (typeof seconds !== "string" || !SECONDS_PATTERN.test(seconds))
     return { error: "seconds must be a decimal string", code: "invalid_seconds" };
   const expectedKeys = hasReference ? 5 : 4;
-  if (Object.keys(fields).length !== expectedKeys || !SIZES.has(size))
+  if (Object.keys(fields).length !== expectedKeys || !SIZE_PATTERN.test(size))
     return { error: "Expected seconds and a supported size only", code: "invalid_request_error" };
   if (frame && frame.readUInt32BE(16) + "x" + frame.readUInt32BE(20) !== size)
     return { error: "input_reference must match size", code: "invalid_request_error" };

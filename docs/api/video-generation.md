@@ -15,7 +15,9 @@
 
 OpenAI Videos 仅使用 `seconds-size` 格式，文生视频与首帧均发送 `application/json`，包含 `model`、`prompt`、字符串秒数 `seconds` 和像素宽高 `size`。默认 4 秒、`1280x720`，初始时长选项为 4、8、12 秒。
 
-初始尺寸为 `1280x720`、`720x1280`、`1792x1024` 和 `1024x1792`。模型支持时还可在设置中选用 `1344x768`、`768x1344`、`1920x1080`、`1080x1920` 或 `1024x1024`。768P 横竖预设参考 [MiniMax H3 原生画布](https://platform.minimax.io/docs/guides/local-deploy-h3)，具体尺寸是否可用取决于上游接口。画布直接取配置的尺寸，不按短边推算像素。
+初始尺寸为 `1280x720`、`720x1280`、`1792x1024` 和 `1024x1792`。模型支持时还可在设置中手动添加 `1344x768`、`768x1344`、`1920x1080`、`1080x1920` 或 `1024x1024`。768P 横竖尺寸参考 [MiniMax H3 原生画布](https://platform.minimax.io/docs/guides/local-deploy-h3)，具体尺寸是否可用取决于上游接口。画布直接取配置的尺寸，不按短边推算像素。
+
+设置中手动添加时长和尺寸：秒数为 1–60 的整数，`size` 的宽高分开填写，各须为 3–4 位正整数（100–9999 像素），确认后进入可选列表。已添加的选项可删除，也可设为默认值；本地只校验格式和取值范围，实际是否受支持由上游接口决定。
 
 ```json
 {
@@ -26,7 +28,7 @@ OpenAI Videos 仅使用 `seconds-size` 格式，文生视频与首帧均发送 `
 }
 ```
 
-首帧请求同样使用 `application/json`，在上述四个字段外附带 `input_reference`，值为 `data:image/png;base64,...` 格式的 PNG Data URL。Backend 提交前按目标画幅居中裁切并等比缩放到所选 `size`。尺寸已经匹配时直接使用原 PNG；适配后的图片仅用于本次请求，不覆盖原素材。适配器再次核对宽高，尺寸不一致时拒绝发送。首帧原图上限为 24 MiB，宽高各 256–5760 像素，宽高比 0.4–2.5。具体服务可有更严格的文件或模型限制。
+首帧请求同样使用 `application/json`，在上述四个字段外附带 `input_reference`，值为 `data:image/png;base64,...` 格式的 PNG Data URL。Backend 提交前按目标画幅居中裁切并等比缩放到所选 `size`。尺寸已经匹配时直接使用原 PNG；适配后的图片仅用于本次请求，不覆盖原素材。适配器再次核对宽高，尺寸不一致时拒绝发送。首帧原图上限为 24 MiB，宽高各 256–5760 像素，宽高比 0.4–2.5。所选 `size` 超出同一宽高或宽高比范围时，Backend 在缩放前拒绝提交。具体服务可有更严格的文件或模型限制。
 
 创建回执必须包含可用的 `id`，并保存为私有续查标识。查询返回的 `id` 必须与请求一致。状态按常见取值归一化：排队为 `queued`、`pending`、`submitted`、`waiting`；生成为 `in_progress`、`processing`、`running`、`generating`；成功为 `completed`、`succeeded`、`success`、`done`；失败为 `failed`、`error`、`cancelled`、`canceled`、`expired`、`rejected`。其他取值视为回执无效。`progress` 为 0–100 的数值时显示进度。
 

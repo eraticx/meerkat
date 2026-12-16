@@ -162,7 +162,7 @@ GPT Image 2.6 Flare 和 Sunburst 的画布尺寸预设由 OpenAI 适配器提供
 
 ### OpenAI Videos
 
-`videoOptions` 设置这个模型实际可用的操作、时长、输出选项及其默认值。`operations` 支持 `text-to-video`、`first-frame-to-video`，可单选或全选。`durations` 为 1–30 范围内的整数秒列表，允许离散选项。所有选项列表都须非空且无重复，默认值必须包含在对应的列表中。
+`videoOptions` 设置这个模型实际可用的操作、时长、输出选项及其默认值。`operations` 支持 `text-to-video`、`first-frame-to-video`，可单选或全选。`durations` 为 1–60 范围内的整数秒列表，最多 60 项，允许离散选项。`sizes` 为 `WIDTHxHEIGHT` 字符串列表，宽高各须为 3–4 位正整数（即 100–9999 像素），最多 32 项。时长和尺寸均在设置中手动添加、删除和设为默认，不再提供预设按钮。所有选项列表都须非空且无重复，默认值必须包含在对应的列表中。手动填写的时长和尺寸是否可用取决于上游接口。
 
 `videoOptions.format` 仅接受 `seconds-size`，以固定像素尺寸提交。以下示例也是缺省配置。
 

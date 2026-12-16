@@ -18,6 +18,9 @@ import type {
   VideoTaskObservation,
 } from "./video-provider-types.js";
 
+/** 与协议一致的时长上限；自定义时长是否可用由上游接口决定。 */
+const MAX_DURATION_SECONDS = 60;
+
 /** 输出选项来自模型配置，PNG 读取仍受本地素材限制。 */
 const FIRST_FRAME: VideoFirstFrameLimits = {
   mediaType: "image/png",
@@ -52,6 +55,7 @@ const STATUS_ALIASES = new Map<string, "queued" | "running" | "succeeded" | "fai
 /**
  * OpenAI Videos（`POST /videos`）兼容适配器。
  * 仅发送 seconds 和 size，文生视频与首帧均使用 JSON；首帧须与 size 完全一致，通过 input_reference 发送 PNG Data URL。
+ * size 为宽高各 3–4 位数字的 WIDTHxHEIGHT，是否受支持由上游接口决定。
  */
 export const openAIVideosAdapter: VideoProviderAdapter = {
   presets: [],
@@ -66,7 +70,7 @@ export const openAIVideosAdapter: VideoProviderAdapter = {
       !prompt ||
       !Number.isInteger(duration) ||
       duration < 1 ||
-      duration > 30 ||
+      duration > MAX_DURATION_SECONDS ||
       input.seed !== undefined ||
       input.profileId !== undefined ||
       input.format !== "seconds-size" ||

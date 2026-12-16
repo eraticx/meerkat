@@ -18,6 +18,7 @@ import {
   type CanvasModelSnapshot,
   type CanvasVideoGeneration,
   type CanvasVideoProgress,
+  type CanvasVideoSpecification,
   type VideoPixelSize,
 } from "@meerkat/protocol";
 import type { PhotonImage } from "@silvia-odwyer/photon-node";
@@ -128,7 +129,9 @@ export class CanvasVideoModelService {
           "INVALID_REQUEST",
           `首帧宽高比须在 ${bounds.min}–${bounds.max} 之间。`,
         );
-      firstFrame = output.size ? await fitVideoFirstFrame(data, dimensions, output.size) : data;
+      firstFrame = output.size
+        ? await fitVideoFirstFrame(data, dimensions, output.size, limits)
+        : data;
     }
     const adapter = videoAdapterForEndpoint(configured.endpointType);
     const profileId = specification.modelId === model.modelId ? undefined : specification.modelId;
@@ -298,23 +301,44 @@ export class CanvasVideoModelService {
 }
 
 /**
- * 将已校验的 PNG 居中适配到标准尺寸，生成本次请求专用的字节。
+ * 将已校验的 PNG 居中适配到模型配置的目标尺寸，生成本次请求专用的字节。
  * @param source 原 PNG 字节。
  * @param dimensions 已从原图读取的宽高。
  * @param size 模型配置允许的目标尺寸。
+ * @param limits 首帧的宽高与宽高比限制，自定义尺寸须落在该范围内。
  * @returns 尺寸相同时的原字节，或居中裁切、等比缩放后的 PNG。
- * @throws {ApiServiceError} 无法解码或生成目标 PNG 时拒绝提交。
+ * @throws {ApiServiceError} 目标尺寸超出首帧限制，或无法解码、生成目标 PNG 时拒绝提交。
  */
 async function fitVideoFirstFrame(
   source: Buffer,
   { width, height }: { width: number; height: number },
   size: VideoPixelSize,
+  limits: NonNullable<CanvasVideoSpecification["firstFrame"]>,
 ): Promise<Buffer> {
   if (size === `${width}x${height}`) return source;
 
   const [widthText, heightText] = size.split("x");
   const targetWidth = Number(widthText);
   const targetHeight = Number(heightText);
+  // 自定义尺寸可能远超首帧限制，先拒绝再缩放，避免生成超大 PNG。
+  if (
+    [targetWidth, targetHeight].some(
+      (value) => value < limits.minDimension || value > limits.maxDimension,
+    )
+  )
+    throw new ApiServiceError(
+      "INVALID_REQUEST",
+      `所选输出尺寸的宽高均须在 ${limits.minDimension}–${limits.maxDimension} 像素之间。`,
+    );
+  const targetRatio = targetWidth / targetHeight;
+  if (
+    limits.aspectRatio &&
+    (targetRatio < limits.aspectRatio.min || targetRatio > limits.aspectRatio.max)
+  )
+    throw new ApiServiceError(
+      "INVALID_REQUEST",
+      `所选输出尺寸的宽高比须在 ${limits.aspectRatio.min}–${limits.aspectRatio.max} 之间。`,
+    );
   const cropWidth = Math.min(width, Math.round((height * targetWidth) / targetHeight));
   const cropHeight = Math.min(height, Math.round((width * targetHeight) / targetWidth));
   const left = Math.floor((width - cropWidth) / 2);
