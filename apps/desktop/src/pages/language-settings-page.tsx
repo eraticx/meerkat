@@ -36,7 +36,7 @@ export function LanguageSettingsPage() {
               <select
                 id="application-language"
                 value={locale}
-                className="h-9 w-48 shrink-0 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+                className="h-9 w-48 shrink-0 rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
                 onChange={(event) => setLocale(event.target.value as Locale)}
               >
                 <option value="en">English</option>

@@ -29,7 +29,7 @@ export function CanvasVideoCard({ id, data, selected }: NodeProps<CanvasVideoFlo
 
   return (
     <div
-      className={`relative flex select-none flex-col overflow-visible rounded-xl border bg-card shadow-sm ${selected ? "border-primary ring-2 ring-primary/20" : "border-border"}`}
+      className={`relative flex select-none flex-col overflow-visible rounded-xl border bg-card shadow-sm ${selected ? "border-brand ring-2 ring-brand/25" : "border-border"}`}
       style={data.size}
     >
       <Handle type="target" position={Position.Left} isConnectable={!data.locked} />

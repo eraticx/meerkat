@@ -188,14 +188,14 @@ export function ConversationTimeline({
             onMouseEnter={() => setHoveredIndex(index)}
             onClick={() => onSelectTurn(turn)}
           >
-            {/* 刻度线：默认等宽对齐；当前视口内可见轮次为中深灰，其余为浅灰；鼠标悬停时平滑拉长为长横线 */}
+            {/* 刻度线：默认等宽对齐；当前视口内可见轮次采用中高对比，其余保持轻量；悬停时平滑伸长 */}
             <div
               className={`h-[2.5px] rounded-[1.5px] transition-all duration-200 ease-out ${
                 isHovered
                   ? "w-6 bg-foreground"
                   : isActive
-                    ? "w-3 bg-[#808182] dark:bg-muted-foreground/85"
-                    : "w-3 bg-[#d8d8d8] dark:bg-muted-foreground/30 group-hover:w-6 group-hover:bg-foreground"
+                    ? "w-3 bg-muted-foreground/75"
+                    : "w-3 bg-border group-hover:w-6 group-hover:bg-foreground"
               }`}
             />
 

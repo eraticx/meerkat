@@ -51,7 +51,7 @@ function CanvasImageTile({
       style={{ left: tile.x, width: tile.width, height: tile.height }}
     >
       <div
-        className={`relative flex items-center justify-center overflow-hidden rounded-xl border bg-linear-to-br from-muted/80 to-card shadow-sm transition-shadow ${primary && selected ? "border-primary ring-2 ring-primary/20" : "border-border"}`}
+        className={`relative flex items-center justify-center overflow-hidden rounded-xl border bg-linear-to-br from-muted/80 to-card shadow-sm transition-shadow ${primary && selected ? "border-brand ring-2 ring-brand/25" : "border-border"}`}
         style={tile.size}
       >
         {asset && !failed ? (

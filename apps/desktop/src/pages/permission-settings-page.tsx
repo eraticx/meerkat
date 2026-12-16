@@ -244,7 +244,7 @@ export function PermissionSettingsPage() {
         >
           <Dialog.Portal>
             <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[36rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border bg-background p-5 text-foreground shadow-lg outline-none">
+            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[36rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
               <Dialog.Title className="text-base font-semibold">
                 {isCreatingRule ? t("添加命令权限") : t("编辑命令权限")}
               </Dialog.Title>
@@ -260,7 +260,7 @@ export function PermissionSettingsPage() {
                   maxLength={8_192}
                   disabled={isSaving}
                   value={commandDraft}
-                  className="mt-2 max-h-48 min-h-20 w-full resize-y rounded-md border bg-background px-3 py-2 font-mono text-sm leading-5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-60"
+                  className="mt-2 max-h-48 min-h-20 w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-sm leading-5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-60"
                   onChange={(event) => setCommandDraft(event.target.value)}
                 />
                 {editError ? (
@@ -288,7 +288,7 @@ export function PermissionSettingsPage() {
         >
           <AlertDialog.Portal>
             <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/40" />
-            <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-96 max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border bg-background p-5 text-foreground shadow-lg outline-none">
+            <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-96 max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
               <AlertDialog.Title className="text-base font-semibold">
                 {t("删除命令权限？")}
               </AlertDialog.Title>

@@ -1,14 +1,64 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
 import { t } from "@/lib/i18n";
+import { type ResolvedTheme, useThemeStore } from "@/lib/theme";
 
 const INPUT_CHUNK = 16 * 1024;
 const MAX_PENDING_INPUT = 1024 * 1024;
 const mac = navigator.userAgent.includes("Macintosh");
+
+const TERMINAL_THEMES: Readonly<Record<ResolvedTheme, ITheme>> = {
+  light: {
+    background: "#f6f5f3",
+    foreground: "#23211f",
+    cursor: "#23211f",
+    cursorAccent: "#f6f5f3",
+    selectionBackground: "#e4d8c8",
+    black: "#2b2927",
+    red: "#c23b2b",
+    green: "#2f7a4d",
+    yellow: "#a36312",
+    blue: "#2864a8",
+    magenta: "#8a428f",
+    cyan: "#1e7682",
+    white: "#e7e4df",
+    brightBlack: "#6e6a65",
+    brightRed: "#d64c3b",
+    brightGreen: "#3c8f5d",
+    brightYellow: "#ba7318",
+    brightBlue: "#3676bf",
+    brightMagenta: "#a052a6",
+    brightCyan: "#278b99",
+    brightWhite: "#fcfbfa",
+  },
+  dark: {
+    background: "#161514",
+    foreground: "#ebe8e4",
+    cursor: "#e39b4f",
+    cursorAccent: "#161514",
+    selectionBackground: "#3d352c",
+    black: "#252422",
+    red: "#e06c60",
+    green: "#67b882",
+    yellow: "#e0a958",
+    blue: "#6fa6e6",
+    magenta: "#c287cf",
+    cyan: "#5bb5c2",
+    white: "#dcd8d2",
+    brightBlack: "#7b7772",
+    brightRed: "#eb8378",
+    brightGreen: "#7ec996",
+    brightYellow: "#ebc074",
+    brightBlue: "#8bb9ed",
+    brightMagenta: "#d2a0dd",
+    brightCyan: "#76c7d3",
+    brightWhite: "#f7f5f2",
+  },
+};
 
 type Frame = ArrayBuffer | { ready: string } | { exitCode: number } | { error: string };
 
@@ -34,12 +84,18 @@ export function createTerminal(directory: string, update: (change: TerminalUpdat
     cursorBlink: true,
     logLevel: "off",
     disableStdin: true,
-    fontFamily: 'Menlo, Consolas, "Liberation Mono", monospace',
+    fontFamily:
+      'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
     fontSize: 13,
-    lineHeight: 1.16,
+    lineHeight: 1.24,
     scrollback: 5000,
-    theme: { background: "#18191c", foreground: "#e6e7ea", cursor: "#e6e7ea" },
+    theme: TERMINAL_THEMES[useThemeStore.getState().resolvedTheme],
     linkHandler: { activate: () => undefined },
+  });
+  const unsubscribeTheme = useThemeStore.subscribe((state, previous) => {
+    if (state.resolvedTheme !== previous.resolvedTheme) {
+      terminal.options.theme = TERMINAL_THEMES[state.resolvedTheme];
+    }
   });
   // 消费应用发出的剪贴板操作，不为转义序列提供系统剪贴板或链接访问。
   terminal.parser.registerOscHandler(52, () => true);
@@ -235,6 +291,7 @@ export function createTerminal(directory: string, update: (change: TerminalUpdat
     try {
       const key = await created;
       if (key && !ended) await invoke("terminal_close", { id: key });
+      unsubscribeTheme();
       terminal.dispose();
       surface.remove();
     } catch {

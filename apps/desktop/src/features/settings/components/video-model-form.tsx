@@ -8,7 +8,7 @@ import {
 import { t } from "@/lib/i18n";
 
 const selectClassName =
-  "h-9 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-60";
+  "h-9 min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-60";
 const seconds = Array.from({ length: 30 }, (_, index) => index + 1);
 
 /** 编辑 OpenAI Videos 的操作、时长和固定像素尺寸。 */

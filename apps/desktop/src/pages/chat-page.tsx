@@ -266,7 +266,7 @@ export function ChatPage({ workspace }: ChatPageProps) {
             ) : null}
 
             {view?.titleGenerationError ? (
-              <div className="flex items-center gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-300">
+              <div className="flex items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-sm text-warning">
                 <TriangleAlert className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 break-words">{view.titleGenerationError}</span>
                 <Button

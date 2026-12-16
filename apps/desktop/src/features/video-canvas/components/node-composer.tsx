@@ -78,7 +78,7 @@ export function CanvasNodeComposer({
   return (
     <section
       aria-label={`编辑图片节点 ${node.config.title}`}
-      className="nodrag nopan nowheel max-h-[min(26rem,60vh)] w-full space-y-3 overflow-y-auto overscroll-contain rounded-2xl border bg-card p-3 text-foreground shadow-xl"
+      className="nodrag nopan nowheel max-h-[min(26rem,60vh)] w-full space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-card p-3 text-foreground shadow-lg"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}

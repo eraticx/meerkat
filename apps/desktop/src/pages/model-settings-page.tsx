@@ -122,7 +122,7 @@ export function ModelSettingsPage() {
         <section className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
           <div className="mx-auto w-full max-w-3xl space-y-6 py-4">
             <article
-              className="rounded-xl border bg-card p-5 sm:p-6"
+              className="rounded-xl border bg-card p-5 shadow-2xs sm:p-6"
               aria-labelledby="quick-model-heading"
             >
               <div className="flex items-center gap-2.5">

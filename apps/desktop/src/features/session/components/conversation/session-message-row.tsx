@@ -274,7 +274,7 @@ export function MessageRow({
             </div>
           ) : (
             <Bubble align="end" variant="muted" className="max-w-full">
-              <BubbleContent className="rounded-2xl bg-muted/60 px-4 py-2.5 leading-6 whitespace-pre-wrap text-foreground">
+              <BubbleContent className="rounded-2xl border-border/60 bg-surface-subtle px-4 py-2.5 leading-6 whitespace-pre-wrap text-foreground">
                 {!quotedMessage || quotedMessage.body.trim() ? (
                   <CollapsibleUserContent
                     collapsible={Boolean(content.trim())}

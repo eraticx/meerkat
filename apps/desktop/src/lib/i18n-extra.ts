@@ -464,6 +464,31 @@ export const extraMessages = {
   高: { en: "High", "zh-CN": "高" },
   极高: { en: "xHigh", "zh-CN": "极高" },
   未设置类型: { en: "No capabilities set", "zh-CN": "未设置类型" },
+  外观: { en: "Appearance", "zh-CN": "外观" },
+  主题模式: { en: "Theme mode", "zh-CN": "主题模式" },
+  "选择应用界面的明暗外观，支持跟随操作系统自动切换。": {
+    en: "Choose the application's light or dark appearance, or follow your operating system automatically.",
+    "zh-CN": "选择应用界面的明暗外观，支持跟随操作系统自动切换。",
+  },
+  跟随系统: { en: "System", "zh-CN": "跟随系统" },
+  "自动匹配操作系统当前的浅色或深色外观。": {
+    en: "Automatically match your system's current light or dark appearance.",
+    "zh-CN": "自动匹配操作系统当前的浅色或深色外观。",
+  },
+  浅色: { en: "Light", "zh-CN": "浅色" },
+  "柔和微暖中性底色，适合明亮环境与长时间阅读。": {
+    en: "Soft warm-neutral surface suited for bright lighting and extended reading.",
+    "zh-CN": "柔和微暖中性底色，适合明亮环境与长时间阅读。",
+  },
+  深色: { en: "Dark", "zh-CN": "深色" },
+  "低饱和深炭灰层级，降低暗光环境下的视觉疲劳。": {
+    en: "Low-saturation charcoal layers designed for comfort in dim environments.",
+    "zh-CN": "低饱和深炭灰层级，降低暗光环境下的视觉疲劳。",
+  },
+  "当前生效：{theme}": {
+    en: "Active: {theme}",
+    "zh-CN": "当前生效：{theme}",
+  },
   "操作失败，请稍后重试。": {
     en: "Operation failed. Please try again later.",
     "zh-CN": "操作失败，请稍后重试。",

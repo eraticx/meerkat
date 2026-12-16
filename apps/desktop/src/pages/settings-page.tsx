@@ -414,7 +414,7 @@ export function SettingsPage() {
         >
           <Dialog.Portal>
             <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[40rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border bg-background p-5 text-foreground shadow-lg outline-none">
+            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[40rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
               <Dialog.Title className="text-base font-semibold">
                 {providerFormState?.kind === "edit" ? t("编辑提供商") : t("新增提供商")}
               </Dialog.Title>
@@ -435,7 +435,7 @@ export function SettingsPage() {
         >
           <Dialog.Portal>
             <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[32rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border bg-background p-5 text-foreground shadow-lg outline-none">
+            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 w-[32rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
               <Dialog.Title className="text-base font-semibold">
                 {modelFormState?.kind === "edit" ? t("编辑模型") : t("新增模型")}
               </Dialog.Title>

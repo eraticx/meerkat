@@ -466,10 +466,13 @@ export function CanvasSurface({
         multiSelectionKeyCode={["Shift", "Meta", "Control"]}
         deleteKeyCode={null}
         onlyRenderVisibleElements
-        className="[--xy-background-color:var(--background)] [--xy-controls-button-background-color:var(--card)] [--xy-controls-button-color:var(--foreground)] [--xy-controls-button-border-color:var(--border)]"
+        className="[--xy-background-color:var(--surface-subtle)] [--xy-controls-button-background-color:var(--card)] [--xy-controls-button-background-color-hover:var(--accent)] [--xy-controls-button-color:var(--foreground)] [--xy-controls-button-border-color:var(--border)] [--xy-edge-stroke-default:var(--muted-foreground)] [--xy-edge-stroke-selected-default:var(--brand)]"
       >
         <Background gap={24} color="var(--border)" />
-        <Controls showInteractive={false} />
+        <Controls
+          showInteractive={false}
+          className="overflow-hidden rounded-lg border border-border/80 shadow-sm"
+        />
         {editor ? (
           <CanvasEditorToolbar
             nodeId={editor.nodeId}

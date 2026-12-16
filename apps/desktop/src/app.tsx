@@ -40,6 +40,11 @@ const LanguageSettingsPage = lazy(() =>
     default: LanguageSettingsPage,
   })),
 );
+const AppearanceSettingsPage = lazy(() =>
+  import("@/pages/appearance-settings-page").then(({ AppearanceSettingsPage }) => ({
+    default: AppearanceSettingsPage,
+  })),
+);
 const PersonalizationSettingsPage = lazy(() =>
   import("@/pages/personalization-settings-page").then(({ PersonalizationSettingsPage }) => ({
     default: PersonalizationSettingsPage,
@@ -118,6 +123,7 @@ export function App() {
             element={<Navigate to="/settings/models" replace />}
           />
           <Route path="/settings/agents" element={<AgentSettingsPage />} />
+          <Route path="/settings/appearance" element={<AppearanceSettingsPage />} />
           <Route path="/settings/language" element={<LanguageSettingsPage />} />
           <Route path="/settings/personalization" element={<PersonalizationSettingsPage />} />
           <Route path="/settings/mcp" element={<McpSettingsPage />} />

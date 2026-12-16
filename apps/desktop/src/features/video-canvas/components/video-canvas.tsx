@@ -280,7 +280,7 @@ export function VideoCanvas({
         <CanvasProjectSidebar section={section} onSectionChange={setSection} />
         <div className="flex min-w-0 flex-1 flex-col">
           {document.conflict ? (
-            <div className="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-xs">
               <span>版本冲突，自动保存已暂停。本地草稿已保留。</span>
               <Button
                 size="sm"
@@ -306,7 +306,7 @@ export function VideoCanvas({
           {execution.pending ? (
             <div
               role="status"
-              className="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs"
+              className="flex flex-wrap items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-xs"
             >
               <span>尚未确认后台是否接收本次提交。查询只读取执行记录。</span>
               <Button
