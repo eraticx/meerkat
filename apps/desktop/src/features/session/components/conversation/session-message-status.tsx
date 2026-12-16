@@ -21,7 +21,7 @@ export function SessionMessagesLoading({ delayed = false }: { readonly delayed?:
   );
 }
 
-/** 已有连续历史时，后台完成后的同步与模型正在生成使用不同的尾部提示。 */
+/** 已有连续历史时，后台同步最新回复与模型正在生成共用同一条回复加载动效。 */
 export function SessionMessageStatus({
   syncingReply,
   showGenerating,
@@ -29,24 +29,13 @@ export function SessionMessageStatus({
   readonly syncingReply: boolean;
   readonly showGenerating: boolean;
 }) {
-  const { t } = useTranslation();
+  if (!syncingReply && !showGenerating) return null;
   return (
-    <>
-      {syncingReply ? (
-        <MessageScrollerItem
-          messageId="status:syncing"
-          className="mx-auto mb-4 w-full max-w-3xl px-6 text-sm text-muted-foreground"
-        >
-          <span role="status">{t("正在同步最新回复")}</span>
-        </MessageScrollerItem>
-      ) : showGenerating ? (
-        <MessageScrollerItem
-          messageId="status:generating"
-          className="mx-auto mb-4 w-full max-w-3xl px-6"
-        >
-          <AssistantGeneratingDots />
-        </MessageScrollerItem>
-      ) : null}
-    </>
+    <MessageScrollerItem
+      messageId={syncingReply ? "status:syncing" : "status:generating"}
+      className="mx-auto mb-4 w-full max-w-3xl px-6"
+    >
+      <AssistantGeneratingDots />
+    </MessageScrollerItem>
   );
 }

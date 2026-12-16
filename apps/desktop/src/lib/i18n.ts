@@ -359,7 +359,6 @@ const messages = {
   失败: { en: "Failed", "zh-CN": "失败" },
   "有什么可以帮你？": { en: "How can I help?", "zh-CN": "有什么可以帮你？" },
   正在加载消息: { en: "Loading messages", "zh-CN": "正在加载消息" },
-  正在同步最新回复: { en: "Syncing latest reply", "zh-CN": "正在同步最新回复" },
   正在生成: { en: "Generating", "zh-CN": "正在生成" },
   "首 token 平均": { en: "Avg. first token", "zh-CN": "首 token 平均" },
   平均速度: { en: "Avg. speed", "zh-CN": "平均速度" },
