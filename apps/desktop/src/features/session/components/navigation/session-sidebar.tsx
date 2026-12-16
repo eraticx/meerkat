@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router";
 
+import { SidebarAppUpdateButton } from "./sidebar-app-update-button";
 import { ProjectActionMenu } from "./sidebar-project-menu";
 import { SidebarSessionItem } from "./sidebar-session-item";
 import { SidebarTooltip } from "@/features/session/components/navigation/sidebar-tooltip";
@@ -515,15 +516,16 @@ export function SessionSidebar({
           )
         : null}
 
-      {/* 底部固定设置项 */}
-      <div className="border-t border-sidebar-border p-2">
+      {/* 底部固定设置项与更新入口 */}
+      <div className="flex items-center gap-1 border-t border-sidebar-border p-2">
         <Link
           to="/settings"
-          className="flex h-9 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+          className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
         >
-          <Settings className="size-4" />
-          <span>设置</span>
+          <Settings className="size-4 shrink-0" />
+          <span className="truncate">设置</span>
         </Link>
+        <SidebarAppUpdateButton />
       </div>
     </aside>
   );

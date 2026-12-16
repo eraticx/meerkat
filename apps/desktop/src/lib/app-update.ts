@@ -7,8 +7,9 @@ import { t } from "@/lib/i18n";
 export type UpdateDownloadFailureReason =
   "not-configured" | "package-unavailable" | "verification-failed" | "download-failed";
 
-type AppUpdateState =
-  | { phase: "idle" | "checking" | "current" | "check-failed" | "cancelled" }
+export type AppUpdateState =
+  | { phase: "idle" | "checking" | "current" | "check-failed" }
+  | { phase: "cancelled"; tag: string }
   | {
       phase: "available";
       tag: string;
@@ -59,6 +60,18 @@ export function isRetryableUpdateFailure(reason: UpdateDownloadFailureReason | u
   return reason !== "not-configured" && reason !== "package-unavailable";
 }
 
+/**
+ * Computes the integer download progress percentage when total size is known.
+ *
+ * @param downloaded Bytes downloaded so far.
+ * @param total Expected total package size in bytes, or null when unknown.
+ * @returns Progress percentage clamped to 0–100, or null when indeterminate.
+ */
+export function getUpdateDownloadPercent(downloaded: number, total: number | null): number | null {
+  if (total === null || total <= 0) return null;
+  return Math.min(100, Math.max(0, Math.floor((downloaded / total) * 100)));
+}
+
 function parseDownloadError(error: unknown): {
   reason: UpdateDownloadFailureReason;
   detail: string;
@@ -84,39 +97,39 @@ export const useAppUpdateStore = create<{ update: AppUpdateState }>()(() => ({
 }));
 
 let pendingCheck: Promise<string | null> | undefined;
+let pendingUpdateAction: Promise<void> | undefined;
 
-/** Checks for a newer stable release, downloads its signed package, and asks before installing. */
+/**
+ * Checks for a newer stable release without starting the package download automatically.
+ *
+ * @returns The newer release tag when available, or null when up to date or unavailable.
+ */
 export function checkForAppUpdate(): Promise<string | null> {
   if (pendingCheck) return pendingCheck;
   if (!isTauri()) return Promise.resolve(null);
 
+  const current = useAppUpdateStore.getState().update;
+  if (
+    pendingUpdateAction ||
+    current.phase === "downloading" ||
+    current.phase === "cancelling" ||
+    current.phase === "installing"
+  ) {
+    return Promise.resolve("tag" in current ? current.tag : null);
+  }
+  const previousReadyTag = current.phase === "ready" ? current.tag : null;
+
   pendingCheck = invoke<string | null>("check_update")
-    .then(async (tag) => {
+    .then((tag) => {
       if (!tag) {
         useAppUpdateStore.setState({ update: { phase: "current" } });
         return null;
       }
-
-      useAppUpdateStore.setState({ update: { phase: "available", tag, downloadFailed: false } });
-      const showPrompt = await downloadAppUpdate(tag);
-      if (!showPrompt) return tag;
-
-      const update = useAppUpdateStore.getState().update;
-      const ready = update.phase === "ready";
-      const failureReason = update.phase === "available" ? update.failureReason : undefined;
-      const accepted = await confirm(
-        ready ? t("新版已下载，可立即更新。") : getUpdateDownloadFailureMessage(failureReason),
-        {
-          title: t("发现新版本 {version}", { version: tag }),
-          okLabel: ready ? t("立即更新") : t("前往 GitHub 下载"),
-          cancelLabel: t("稍后再说"),
-        },
-      ).catch(() => false);
-
-      if (accepted) {
-        if (ready) await installAppUpdate(tag);
-        else await openAppUpdateRelease(tag);
+      if (tag === previousReadyTag) {
+        useAppUpdateStore.setState({ update: { phase: "ready", tag } });
+        return tag;
       }
+      useAppUpdateStore.setState({ update: { phase: "available", tag, downloadFailed: false } });
       return tag;
     })
     .catch((error: unknown) => {
@@ -130,6 +143,60 @@ export function checkForAppUpdate(): Promise<string | null> {
 
   useAppUpdateStore.setState({ update: { phase: "checking" } });
   return pendingCheck;
+}
+
+/**
+ * Downloads the available release package when needed and prompts the user to install or fall back.
+ *
+ * Concurrent calls while a download or confirmation prompt is already active reuse the same task.
+ */
+export function startAppUpdate(): Promise<void> {
+  if (pendingUpdateAction) return pendingUpdateAction;
+  if (!isTauri()) return Promise.resolve();
+
+  const { update } = useAppUpdateStore.getState();
+  if (update.phase !== "available" && update.phase !== "cancelled" && update.phase !== "ready") {
+    return Promise.resolve();
+  }
+
+  const tag = update.tag;
+  const needsDownload =
+    update.phase === "cancelled" ||
+    (update.phase === "available" &&
+      (!update.downloadFailed || isRetryableUpdateFailure(update.failureReason)));
+
+  pendingUpdateAction = (async () => {
+    if (needsDownload) {
+      const showPrompt = await downloadAppUpdate(tag);
+      if (!showPrompt) return;
+    }
+    await promptAppUpdateResult(tag);
+  })().finally(() => {
+    pendingUpdateAction = undefined;
+  });
+
+  return pendingUpdateAction;
+}
+
+/** Prompts the user to install a verified package or open the GitHub release on failure. */
+async function promptAppUpdateResult(tag: string): Promise<void> {
+  const update = useAppUpdateStore.getState().update;
+  const ready = update.phase === "ready" && update.tag === tag;
+  const failureReason =
+    update.phase === "available" && update.tag === tag ? update.failureReason : undefined;
+  const accepted = await confirm(
+    ready ? t("新版已下载，可立即更新。") : getUpdateDownloadFailureMessage(failureReason),
+    {
+      title: t("发现新版本 {version}", { version: tag }),
+      okLabel: ready ? t("立即更新") : t("前往 GitHub 下载"),
+      cancelLabel: t("稍后再说"),
+    },
+  ).catch(() => false);
+
+  if (accepted) {
+    if (ready) await installAppUpdate(tag);
+    else await openAppUpdateRelease(tag);
+  }
 }
 
 /** Downloads the checked release and returns whether to show the follow-up dialog. */
@@ -156,7 +223,7 @@ async function downloadAppUpdate(tag: string): Promise<boolean> {
       "code" in error &&
       error.code === "cancelled"
     ) {
-      outcome = { phase: "cancelled" };
+      outcome = { phase: "cancelled", tag };
     } else {
       const { reason, detail } = parseDownloadError(error);
       console.error(`[meerkat] Update download failed (${tag}, ${reason}):`, detail);

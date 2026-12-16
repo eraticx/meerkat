@@ -6,9 +6,11 @@ import {
   cancelAppUpdateDownload,
   checkForAppUpdate,
   getUpdateDownloadFailureMessage,
+  getUpdateDownloadPercent,
   installAppUpdate,
   isRetryableUpdateFailure,
   openAppUpdateRelease,
+  startAppUpdate,
   useAppUpdateStore,
 } from "@/lib/app-update";
 import { t, useLocaleStore } from "@/lib/i18n";
@@ -24,6 +26,8 @@ export function AppUpdate() {
   const ready = update.phase === "ready";
   const failedDownload = update.phase === "available" && update.downloadFailed;
   const retryableDownloadFailure = failedDownload && isRetryableUpdateFailure(update.failureReason);
+  const canStartDownload =
+    (update.phase === "available" && !failedDownload) || update.phase === "cancelled";
   const installFailed = update.phase === "ready" && update.installFailed;
 
   let status: string | null = null;
@@ -35,13 +39,11 @@ export function AppUpdate() {
     status = t("检查更新失败，请稍后重试。");
   } else if (failedDownload) {
     status = getUpdateDownloadFailureMessage(update.failureReason);
+  } else if (update.phase === "available") {
+    status = t("发现新版本 {version}", { version: update.tag });
   } else if (update.phase === "downloading") {
-    status =
-      update.total !== null && update.total > 0
-        ? t("下载进度 {percent}%", {
-            percent: Math.min(100, Math.floor((update.downloaded / update.total) * 100)),
-          })
-        : t("下载中");
+    const percent = getUpdateDownloadPercent(update.downloaded, update.total);
+    status = percent !== null ? t("下载进度 {percent}%", { percent }) : t("下载中");
   } else if (update.phase === "cancelling") {
     status = t("正在取消下载");
   } else if (update.phase === "cancelled") {
@@ -81,7 +83,11 @@ export function AppUpdate() {
           className="min-w-24"
           disabled={busy || (downloadInProgress && update.downloadId === null)}
           onClick={() =>
-            void (downloadInProgress ? cancelAppUpdateDownload() : checkForAppUpdate())
+            void (downloadInProgress
+              ? cancelAppUpdateDownload()
+              : retryableDownloadFailure
+                ? startAppUpdate()
+                : checkForAppUpdate())
           }
         >
           {busy ? (
@@ -99,6 +105,12 @@ export function AppUpdate() {
                 ? t("重试")
                 : t("检查更新")}
         </Button>
+        {canStartDownload ? (
+          <Button type="button" size="sm" disabled={busy} onClick={() => void startAppUpdate()}>
+            <Download />
+            {t("下载更新")}
+          </Button>
+        ) : null}
         {ready && tag ? (
           <Button
             type="button"

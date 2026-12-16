@@ -39,6 +39,8 @@ export const appUpdateMessages = {
     en: "The update could not be installed. Retry or download it from GitHub.",
     "zh-CN": "安装更新失败，请重试或手动下载。",
   },
+  更新: { en: "Update", "zh-CN": "更新" },
+  下载更新: { en: "Download update", "zh-CN": "下载更新" },
   立即更新: { en: "Install update", "zh-CN": "立即更新" },
   重试: { en: "Retry", "zh-CN": "重试" },
   已是最新: { en: "Up to date", "zh-CN": "已是最新" },
