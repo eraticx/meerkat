@@ -204,6 +204,7 @@ export class SessionHostInputs {
           [],
           restore,
         ),
+      quoted,
     ).catch((error: unknown) => {
       cancel?.();
       throw error;

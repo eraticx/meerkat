@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { hasQuotedMessageInstruction } from "@meerkat/protocol";
+import { hasSessionInputContent } from "@meerkat/protocol";
 import { ArrowUp, ClipboardList, Image, ListPlus, LoaderCircle, Square, X } from "lucide-react";
 
 import type { ImageCreation } from "@/features/image-generation/hooks/use-image-creation";
@@ -75,7 +75,11 @@ export function SessionComposer({
   const isActive = workspace.view?.isActive ?? false;
   const imageMode = creation.imageMode;
   const submissionLocked = creation.isSubmitting || Boolean(creation.uncertain);
-  const hasSendableInput = hasQuotedMessageInstruction(workspace.draft, workspace.quotes);
+  const hasSendableInput = hasSessionInputContent({
+    body: workspace.draft,
+    quotes: workspace.quotes,
+    attachmentCount: workspace.attachments.length,
+  });
   const canSend =
     !questionnaire &&
     (imageMode

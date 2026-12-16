@@ -1,6 +1,7 @@
 import { attachmentIdFromText, quotedMessageSummary } from "@meerkat/protocol";
 import { createContext, useContext, useMemo, useState } from "react";
 import type { PiAgentMessage, PiAssistantMessage, QuotedUserMessage } from "@meerkat/protocol";
+import { t } from "@/lib/i18n";
 
 /** 对话轮次结构定义 */
 export interface ConversationTurn {
@@ -20,12 +21,12 @@ interface ConversationTimelineProps {
 }
 
 /**
- * 提取用户消息纯文本
+ * 提取用户消息纯文本；无正文但含图片时返回可读的图片数量预览。
  */
 function extractUserText(content: unknown): string {
   if (typeof content === "string") return content.trim();
   if (Array.isArray(content)) {
-    return content
+    const text = content
       .flatMap((block: { type?: string; text?: string }) =>
         block &&
         block.type === "text" &&
@@ -36,6 +37,21 @@ function extractUserText(content: unknown): string {
       )
       .join("")
       .trim();
+    if (text) return text;
+    let imageCount = 0;
+    for (const block of content as ReadonlyArray<{ type?: string; text?: string }>) {
+      if (
+        block &&
+        (block.type === "image" ||
+          (block.type === "text" &&
+            typeof block.text === "string" &&
+            Boolean(attachmentIdFromText(block.text))))
+      ) {
+        imageCount += 1;
+      }
+    }
+    if (imageCount > 1) return `[${t("{count} 张图片", { count: imageCount })}]`;
+    if (imageCount === 1) return `[${t("图片")}]`;
   }
   return "";
 }

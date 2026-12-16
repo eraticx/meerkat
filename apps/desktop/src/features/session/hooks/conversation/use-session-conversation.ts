@@ -75,7 +75,7 @@ export function useSessionConversation({
             role: "user" as const,
             content: pending.attachments.length
               ? [
-                  { type: "text" as const, text: pending.content },
+                  ...(pending.content ? [{ type: "text" as const, text: pending.content }] : []),
                   ...pending.attachments.map(({ id }) => ({
                     type: "text" as const,
                     text: attachmentPlaceholder(id),

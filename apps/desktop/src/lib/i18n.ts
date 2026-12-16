@@ -379,6 +379,7 @@ const messages = {
   上传图片: { en: "Upload image", "zh-CN": "上传图片" },
   移除图片: { en: "Remove image", "zh-CN": "移除图片" },
   预览图片: { en: "Preview image", "zh-CN": "预览图片" },
+  "{count} 张图片": { en: "{count} images", "zh-CN": "{count} 张图片" },
   模型请求失败: { en: "Model request failed", "zh-CN": "模型请求失败" },
   "模型请求失败，请稍后重试。": {
     en: "The model request failed. Please try again later.",

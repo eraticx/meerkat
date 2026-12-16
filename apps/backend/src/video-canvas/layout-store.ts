@@ -9,7 +9,7 @@ import { assertCanvasBudget, readCanvasYaml, writeCanvasYaml } from "./yaml.js";
 
 /** 独立布局文件，必须由项目互斥边界保护写入；损坏时拒绝保存，绝不按缺失处理。 */
 export class CanvasLayoutStore {
-  /** 读取布局或返回未保存的初始视口；只对真正不存在的文件使用 revision 0。 */
+  /** 读取布局或返回未保存的初始布局；只对真正不存在的文件使用 revision 0。 */
   public async read(root: string): Promise<CanvasLayout> {
     try {
       const file = await open(
@@ -25,7 +25,7 @@ export class CanvasLayoutStore {
       }
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT")
-        return { revision: 0, positions: {}, groups: [], viewport: { x: 0, y: 0, zoom: 1 } };
+        return { revision: 0, positions: {}, groups: [] };
       throw new ApiServiceError(
         "STORAGE_CONSISTENCY_ERROR",
         "画布布局不可读取或已损坏，请保留文件后修复。",

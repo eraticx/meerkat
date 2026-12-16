@@ -1,10 +1,12 @@
 import {
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type Dispatch,
   type ReactNode,
+  type Ref,
   type SetStateAction,
 } from "react";
 import {
@@ -36,6 +38,14 @@ const nodeTypes = {
   "canvas-video": CanvasVideoCard,
   "canvas-group": CanvasGroupCard,
 };
+const DEFAULT_VIEWPORT = { x: 0, y: 0, zoom: 1 } as const;
+const FIT_VIEW_OPTIONS = { padding: 0.2, maxZoom: 1 } as const;
+
+/** 画布视图暴露的只读命令接口；视口仅在前端维护，不参与布局持久化。 */
+export interface CanvasSurfaceHandle {
+  /** 返回当前可见画布中心的绝对坐标；画布容器尚未就绪时返回 null。 */
+  getViewportCenter: () => { readonly x: number; readonly y: number } | null;
+}
 
 /** 编辑区保持固定屏幕宽度，锚定主图或视频节点底部。 */
 function CanvasEditorToolbar({
@@ -74,6 +84,7 @@ export function CanvasSurface({
   selectedEdges,
   focusRequest,
   editor,
+  surfaceRef,
   onSelection,
   onEdgeSelection,
   onOpenEditor,
@@ -90,6 +101,8 @@ export function CanvasSurface({
   readonly focusRequest: { readonly nodeId: string; readonly requestId: number } | null;
   /** 用户打开的单节点编辑区，在 React Flow 上下文中锚定。 */
   readonly editor: { readonly nodeId: string; readonly content: ReactNode } | null;
+  /** 供父级按需读取当前实时视口，不触发 React 重渲染。 */
+  readonly surfaceRef?: Ref<CanvasSurfaceHandle>;
   readonly onSelection: Dispatch<SetStateAction<string[]>>;
   readonly onEdgeSelection: Dispatch<SetStateAction<string[]>>;
   /** 点击或键盘激活节点时打开其编辑区。 */
@@ -102,14 +115,35 @@ export function CanvasSurface({
     point: { readonly x: number; readonly y: number },
   ) => void;
 }) {
+  const paneRef = useRef<HTMLDivElement | null>(null);
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const menuPoint = useRef<{ x: number; y: number } | null>(null);
+  // 仅在首次挂载且画布已有节点或分组时自动居中适配，空画布后续新建节点不触发 fitView。
+  const [shouldFitInitialView] = useState(
+    () =>
+      (document.layout?.groups.length ?? 0) > 0 ||
+      document.draft.nodes.some((item) => item.nodeType === "image" || item.nodeType === "video"),
+  );
+  useImperativeHandle(
+    surfaceRef,
+    () => ({
+      getViewportCenter: () => {
+        const pane = paneRef.current;
+        if (!pane) return null;
+        const viewport = flow.current?.getViewport() ?? DEFAULT_VIEWPORT;
+        return {
+          x: (pane.clientWidth / 2 - viewport.x) / viewport.zoom,
+          y: (pane.clientHeight / 2 - viewport.y) / viewport.zoom,
+        };
+      },
+    }),
+    [],
+  );
   // 保留 React Flow 测量结果和拖拽态，避免受控 nodes 重建时清空 handleBounds 导致连线消失。
   const [measuredById, setMeasuredById] = useState<
     Record<string, { readonly width: number; readonly height: number }>
   >({});
   const [draggingIds, setDraggingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const viewport = document.layout?.viewport;
   useEffect(() => {
     const validIds = new Set<string>([
       ...(document.layout?.groups.map((group) => group.id) ?? []),
@@ -128,9 +162,6 @@ export function CanvasSurface({
         : new Set([...old].filter((id) => validIds.has(id))),
     );
   }, [document.draft.nodes, document.layout?.groups]);
-  useEffect(() => {
-    if (viewport) void flow.current?.setViewport(viewport);
-  }, [viewport?.x, viewport?.y, viewport?.zoom]);
   useEffect(() => {
     if (!focusRequest || !flow.current) return;
     if (!document.draft.nodes.some((node) => node.nodeId === focusRequest.nodeId)) return;
@@ -418,6 +449,7 @@ export function CanvasSurface({
       }}
     >
       <ReactFlow<FlowNode>
+        ref={paneRef}
         proOptions={{ hideAttribution: true }}
         nodes={nodes}
         edges={edges}
@@ -453,13 +485,8 @@ export function CanvasSurface({
           })
         }
         onConnect={({ source, target }) => onConnect(source, target)}
-        defaultViewport={document.layout.viewport}
-        onMoveEnd={(_, next) => {
-          const current = document.layout?.viewport;
-          if (current && current.x === next.x && current.y === next.y && current.zoom === next.zoom)
-            return;
-          document.changeLayout((layout) => ({ ...layout, viewport: next }));
-        }}
+        fitView={shouldFitInitialView}
+        fitViewOptions={FIT_VIEW_OPTIONS}
         minZoom={0.1}
         maxZoom={4}
         selectionMode={SelectionMode.Partial}
@@ -471,6 +498,7 @@ export function CanvasSurface({
         <Background gap={24} color="var(--border)" />
         <Controls
           showInteractive={false}
+          fitViewOptions={FIT_VIEW_OPTIONS}
           className="overflow-hidden rounded-lg border border-border/80 shadow-sm"
         />
         {editor ? (

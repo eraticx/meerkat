@@ -75,6 +75,7 @@ interface SessionMessagesProps {
     entryId: string,
     content: string,
     quotes: readonly QuotedReferenceEntry[],
+    hasImages?: boolean,
   ) => void;
   readonly onEditDraftChange: (content: string) => void;
   readonly onEditQuotesChange: (quotes: readonly QuotedReferenceEntry[]) => void;

@@ -90,6 +90,6 @@ Desktop 对可证明由首次收口产生的当前媒体更新进行有限三方
 
 ## 布局与素材
 
-`GET /video-canvas/layout` 和 `PUT /video-canvas/layout` 使用独立布局版本。坐标、分组与视口可在执行期间调整，图片组展开状态仅保留于当前页面，新批次或重新进入项目时默认收起。
+`GET /video-canvas/layout` 和 `PUT /video-canvas/layout` 使用独立布局版本，仅保存节点坐标与分组（解析旧布局文件时接受并丢弃原 `viewport` 字段），可在执行期间调整。视口平移、缩放与图片组展开状态仅保留于当前页面、不触发保存；重新进入已有节点的项目时默认居中适配视图，图片组在新批次或重新进入项目时默认收起。
 
 `GET /video-canvas/assets/:assetId` 读取项目图片或 MP4。视频响应提供 `Accept-Ranges: bytes`，支持单段区间、开放末尾区间及文件尾部区间。有效区间返回 `206` 和 `Content-Range`，多段或不可满足区间返回 `416`。`download=1` 触发附件响应。原生媒体元素通过本地 `access_token` 查询参数鉴权，普通 API 调用使用 Backend 会话凭证。

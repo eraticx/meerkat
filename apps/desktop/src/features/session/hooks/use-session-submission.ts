@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { followUpSession, promptSession, steerSession } from "@meerkat/local-client";
-import { hasQuotedMessageInstruction } from "@meerkat/protocol";
+import { hasSessionInputContent } from "@meerkat/protocol";
 
 import {
   buildSessionBranch,
@@ -150,11 +150,11 @@ export function useSessionSubmission({
   const submit = async (mode: PendingUserMessage["mode"] = "prompt"): Promise<void> => {
     if (isMutating || isSendingDraft || hasPendingSubmission() || !canSubmit) return;
     if (mode !== "prompt" && !sessionId) return;
-    const allowEmptyText = hasQuotedMessageInstruction("", quotes);
+    const allowEmptyText = hasSessionInputContent({ quotes });
     const submission = beginSubmission({ allowEmptyText });
     if (!submission) return;
     const body = submission.text.trim();
-    if (!hasQuotedMessageInstruction(body, quotes)) {
+    if (!hasSessionInputContent({ body, quotes, attachmentCount: submission.attachments.length })) {
       submission.finish();
       return;
     }

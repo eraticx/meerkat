@@ -61,7 +61,7 @@ POST   /api/sessions/:sessionId/ui/:id/respond
 
 新建 Session 统一选择聊天模型。图片结果通过普通对话页面展示。每条请求的图片模型由 `imageRequest` 表达。图片 prompt/replace 通过 `imageRequest` 冻结参数，必须在 intent/User Entry、附件引用和 SQLite 接收事实持久化后返回 `202` 回执；其接受边界不同于普通 prompt。请求状态通过 snapshot/state 的 `imageRequests` 与按 ID 读取接口表达；详见[图片生成与再创作](image-generation.md)。
 
-`prompt`、`steer`、`follow-up` 以及 `replace` 可选传 `quotedMessage: { body, quotes }`，其中 `body` 是用户总正文，`quotes` 是非空引用数组（每项可为纯文本字符串，或 `{ text, comment? }` 内联批注对象），要求 `body` 非空或至少有一条引用含非空 `comment`；`message` 仍是发送给模型的完整文本。Backend 在对应 User Entry 追加后写入 `custom.user.quote` Custom Entry（`version: 1`，兼容纯字符串引用），记录目标 Entry ID、原话与引用，仅供 Desktop 展示、编辑、时间轴与摘要使用；不进入模型上下文。没有该标记的旧消息保持原样。
+`prompt`、`steer`、`follow-up` 以及 `replace` 在普通对话场景支持携带图片附件发送空 `message`（其中 `prompt`、`steer`、`follow-up` 要求 `message` 与 `attachmentIds` 至少一项非空；`replace` 若清空 `message` 则要求原消息包含保留图片；含 `imageRequest` 的图片生成/替换请求仍要求非空 `message`）。上述接口可选传 `quotedMessage: { body, quotes }`，其中 `body` 是用户总正文，`quotes` 是非空引用数组（每项可为纯文本字符串，或 `{ text, comment? }` 内联批注对象），要求满足 `body` 非空、至少一条引用含非空 `comment` 或消息包含图片附件之一；`message` 仍是发送给模型的完整文本。Backend 在对应 User Entry 追加后写入 `custom.user.quote` Custom Entry（`version: 1`，兼容纯字符串引用），记录目标 Entry ID、原话与引用，仅供 Desktop 展示、编辑、时间轴与摘要使用；不进入模型上下文。没有该标记的旧消息保持原样。
 
 普通 `prompt`、`replace` 和计划实施在原始输入、附件、Run 及事件提交后返回 `202 RunAcceptance`，不等待 Agent settle。回执为 `{ disposition: "accepted" | "queued" | "handled", run: RunHandle | null }`；Handle 包含 `id`、`sessionId` 和接受时的 `status`。`/plan` 等已处理命令返回 handled/null；`steer`、`follow-up` 入队返回 queued，follow-up 不预造 Run，steer 可以带当前活动 Run。接受后的执行结果通过 SSE 和 Entries 表达；HTTP 回执中的状态不能覆盖更新的实时状态。LocalClient 校验接收回执及 Run 的 Session 归属。`compact`、`fork` 和 Entry mutation 等待对应 Pi API 完成；互斥冲突返回 `409`。未知 `entries?since=` 游标返回 `SESSION_ENTRY_CURSOR_INVALID`，客户端应重新读取快照。
 

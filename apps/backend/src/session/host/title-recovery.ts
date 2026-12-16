@@ -42,8 +42,10 @@ export class SessionTitleRecovery {
     const current = host.describe();
     if (current.name !== null || current.model === null) return;
     const first = extractFirstUserMessage(host);
-    const sourceText =
-      host.projection.userInputs().count === 1 ? fallbackMessage : first?.text || fallbackMessage;
+    const sourceText = (
+      host.projection.userInputs().count === 1 ? fallbackMessage : first?.text || fallbackMessage
+    ).trim();
+    if (!sourceText) return;
     const sessionId = current.sessionId;
     const firstUserId = first?.id ?? null;
     const job = generateSessionTitle(this.models, current.model, sourceText)

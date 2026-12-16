@@ -42,7 +42,10 @@ export class UserQuoteBindings {
                 block.type === "text" && !attachmentIdFromText(block.text) ? [block.text] : [],
               )
               .join("");
-      const index = this.pending.findIndex(({ message }) => message === text);
+      const index = this.pending.findIndex(
+        ({ message }) =>
+          message === text || (message.length > 0 && text.startsWith(`${message}\n\n`)),
+      );
       if (index < 0) return;
       const [binding] = this.pending.splice(index, 1);
       quoted = binding?.quoted;

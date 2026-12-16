@@ -135,9 +135,10 @@ export function UserContent({
   return content.map((block, index) => {
     const id = block.type === "text" ? attachmentIdFromText(block.text) : null;
     if (id) return <StoredImage key={index} id={id} pending={pending} previewable />;
-    return block.type === "text" ? (
-      <span key={index}>{block.text}</span>
-    ) : (
+    if (block.type === "text") {
+      return block.text ? <span key={index}>{block.text}</span> : null;
+    }
+    return (
       <MessageImage key={index} src={`data:${block.mimeType};base64,${block.data}`} previewable />
     );
   });
@@ -179,6 +180,23 @@ export function userMessageText(content: UserContent): string {
           block.type === "text" && !attachmentIdFromText(block.text) ? [block.text] : [],
         )
         .join("");
+}
+
+/** 统计用户消息中包含的托管图片占位符与历史内嵌图片数量。 */
+export function userMessageImageCount(content: UserContent): number {
+  if (typeof content === "string") return 0;
+  let count = 0;
+  for (const block of content) {
+    if (block.type === "image" || (block.type === "text" && attachmentIdFromText(block.text))) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** 判断用户消息是否包含至少一张图片（托管占位或历史内嵌图片）。 */
+export function userMessageHasImages(content: UserContent): boolean {
+  return userMessageImageCount(content) > 0;
 }
 
 /** Extracts image references from tool content and sanitized tool details. */
