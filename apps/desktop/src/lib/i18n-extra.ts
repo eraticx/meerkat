@@ -476,9 +476,9 @@ export const extraMessages = {
     "zh-CN": "自动匹配操作系统当前的浅色或深色外观。",
   },
   浅色: { en: "Light", "zh-CN": "浅色" },
-  "柔和微暖中性底色，适合明亮环境与长时间阅读。": {
-    en: "Soft warm-neutral surface suited for bright lighting and extended reading.",
-    "zh-CN": "柔和微暖中性底色，适合明亮环境与长时间阅读。",
+  "纯净中性浅灰底色，适合明亮环境与长时间阅读。": {
+    en: "Clean neutral light surface suited for bright lighting and extended reading.",
+    "zh-CN": "纯净中性浅灰底色，适合明亮环境与长时间阅读。",
   },
   深色: { en: "Dark", "zh-CN": "深色" },
   "低饱和深炭灰层级，降低暗光环境下的视觉疲劳。": {

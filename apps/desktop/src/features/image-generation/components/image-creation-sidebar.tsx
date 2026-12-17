@@ -230,7 +230,7 @@ export function ImageCreationSidebar({
               disabled
               className="flex h-9 cursor-not-allowed items-center justify-center gap-1.5 rounded-lg text-xs font-semibold text-muted-foreground opacity-60"
             >
-              <Zap aria-hidden="true" className="size-4 text-amber-500" />
+              <Zap aria-hidden="true" className="size-4" />
               闪电秒出
             </button>
             <button
@@ -292,7 +292,7 @@ export function ImageCreationSidebar({
         <fieldset disabled={disabled} className="border-t pt-5">
           <legend className="sr-only">新手灵感词包</legend>
           <h3 className="mb-3 flex flex-wrap items-center gap-1 text-sm font-semibold">
-            <Sparkles aria-hidden="true" className="size-4 text-amber-500" />
+            <Sparkles aria-hidden="true" className="size-4 text-muted-foreground" />
             新手灵感词包
             <span className="text-xs font-normal text-muted-foreground">（点一下加到画面）</span>
           </h3>

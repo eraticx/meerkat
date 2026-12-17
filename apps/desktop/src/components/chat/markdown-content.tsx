@@ -46,7 +46,7 @@ const defaultComponents: Components = {
   ol: (props) => <ol className="my-2 list-decimal space-y-1 pl-5">{props.children}</ol>,
   li: (props) => <li className="leading-6 [&>p]:my-0">{props.children}</li>,
   blockquote: (props) => (
-    <blockquote className="my-2.5 border-l-2 border-brand/45 pl-3 text-muted-foreground">
+    <blockquote className="my-2.5 border-l-2 border-foreground/20 pl-3 text-muted-foreground">
       {props.children}
     </blockquote>
   ),

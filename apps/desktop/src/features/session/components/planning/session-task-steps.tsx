@@ -33,7 +33,7 @@ export function SessionTaskSteps({
           <li key={todo.content} className="flex min-w-0 items-start gap-2 py-0.5">
             <Icon
               aria-hidden="true"
-              className={`mt-0.5 size-3.5 shrink-0 ${todo.status === "completed" ? "text-emerald-600 dark:text-emerald-400" : todo.status === "in_progress" ? `${running ? "animate-spin " : ""}text-amber-600 dark:text-amber-400` : "text-muted-foreground"}`}
+              className={`mt-0.5 size-3.5 shrink-0 ${todo.status === "completed" ? "text-emerald-600 dark:text-emerald-400" : todo.status === "in_progress" ? `${running ? "animate-spin " : ""}text-brand` : "text-muted-foreground"}`}
             />
             <span
               className={`min-w-0 break-words ${todo.status === "cancelled" ? "text-muted-foreground line-through" : ""}`}

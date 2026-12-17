@@ -47,7 +47,7 @@ function DraftQuoteRow({
   const preview = quote.text.replace(/\s+/g, " ").slice(0, 80);
   const commentPreview = quote.comment?.replace(/\s+/g, " ").slice(0, 120);
   return (
-    <div className="min-w-0 rounded-r-md border-l-2 border-brand/60 bg-surface-subtle px-2 py-1.5">
+    <div className="min-w-0 rounded-r-md border-l-2 border-foreground/25 bg-surface-subtle px-2 py-1.5">
       <div className="flex min-w-0 items-center gap-1.5 text-xs">
         <Quote className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="shrink-0 font-medium">{t("引用 {index}", { index: index + 1 })}</span>

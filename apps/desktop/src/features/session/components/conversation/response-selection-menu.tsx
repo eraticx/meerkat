@@ -217,7 +217,7 @@ export function ResponseSelectionMenu({
         className="fixed z-50 rounded-xl border border-border/80 bg-popover p-2.5 text-popover-foreground shadow-lg"
       >
         <p
-          className="mb-2 truncate border-l-2 border-brand/60 pl-2 text-xs text-muted-foreground"
+          className="mb-2 truncate border-l-2 border-foreground/25 pl-2 text-xs text-muted-foreground"
           data-locale-skip
         >
           {excerptPreview}

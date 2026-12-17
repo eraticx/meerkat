@@ -407,11 +407,60 @@ pub(crate) async fn install_update(
         return Err(UpdateInstallError::InstallFailed(error.to_string()));
     }
 
+    #[cfg(target_os = "macos")]
+    match schedule_macos_relaunch(&app) {
+        Ok(()) => {
+            // 正常退出会先清理终端、Backend 和单实例锁，重开交给独立进程。
+            app.exit(0);
+            return Ok(());
+        }
+        Err(_) => eprintln!("[meerkat] 无法安排更新后重新打开应用，改用 Tauri 默认重启"),
+    }
     #[cfg(not(target_os = "windows"))]
     app.request_restart();
     #[cfg(target_os = "windows")]
     let _ = app;
 
+    Ok(())
+}
+
+/// 等当前进程退出后再打开原安装位置的 .app，避免 Tauri 的 open -n 另建 Dock 项。
+/// 无法定位应用包或启动等待进程时返回错误，由调用方回退到默认重启。
+#[cfg(target_os = "macos")]
+fn schedule_macos_relaunch(app: &AppHandle) -> Result<(), UpdaterError> {
+    use std::{
+        os::unix::process::CommandExt,
+        process::{Command, Stdio},
+    };
+
+    let env = app.env();
+    let binary = tauri::process::current_binary(&env)?;
+    let bundle = tauri_plugin_updater::extract_path_from_executable(&binary)?;
+    if bundle.extension().is_none_or(|ext| ext != "app") {
+        return Err(UpdaterError::FailedToDetermineExtractPath);
+    }
+
+    // 不能只去掉 -n，否则 open 可能唤醒正在退出的旧实例。路径和启动参数只作位置参数传入。
+    const RELAUNCH: &str = r#"
+while kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done
+bundle=$2
+binary=$3
+shift 3
+/usr/bin/open -g "$bundle" --args "$@" || exec "$binary" "$@"
+"#;
+    let _relauncher = Command::new("/bin/sh")
+        .args(["-c", RELAUNCH, "meerkat-relaunch"])
+        .arg(std::process::id().to_string())
+        .arg(bundle)
+        .arg(binary)
+        .args(env.args_os.iter().skip(1))
+        .env_remove("ENV")
+        .env_remove("BASH_ENV")
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
     Ok(())
 }
 

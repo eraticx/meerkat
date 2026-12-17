@@ -56,7 +56,7 @@ pnpm version:set 0.1.5
 
 安装前再次分块验签。验签失败会丢弃待安装文件，用户可重试下载。平台安装失败时可用同一文件重试安装。
 
-- macOS 直接从 `.app.tar.gz` 文件流解包，通过 Tauri 替换应用 bundle，失败时回滚，成功后重启。
+- macOS 直接从 `.app.tar.gz` 文件流解包，通过 Tauri 替换应用 bundle，失败时回滚。安装成功后，等待旧进程退出，再由系统打开原路径的 `.app`，以便复用已固定的 Dock 图标。若无法安排延迟启动，则回退到 Tauri 默认重启。
 - Windows 分块复制为供系统启动的临时 `.exe`，因此安装阶段会短暂占用两份更新包的空间。应用验签该安装器并等待 Backend 退出后，启动 NSIS 并退出，随后由安装器按安装模式重新启动应用。
 
 [本地 Tauri updater 扩展](../../apps/desktop/src-tauri/vendor/tauri-plugin-updater/README.md)

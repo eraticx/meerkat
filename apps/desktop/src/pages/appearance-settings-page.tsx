@@ -25,7 +25,7 @@ const THEME_OPTIONS: readonly ThemeOption[] = [
   {
     value: "light",
     label: "浅色",
-    description: "柔和微暖中性底色，适合明亮环境与长时间阅读。",
+    description: "纯净中性浅灰底色，适合明亮环境与长时间阅读。",
     icon: Sun,
     preview: "light",
   },
@@ -48,37 +48,37 @@ function ThemePreviewSwatch({ variant }: { readonly variant: ThemeOption["previe
         aria-hidden="true"
         className="relative grid h-20 w-full grid-cols-2 overflow-hidden rounded-lg border border-border/80"
       >
-        <div className="flex bg-[#f5f3f0] p-2">
+        <div className="flex bg-[#f2f2f2] p-2">
           <div className="w-5 shrink-0 space-y-1.5 pr-1.5">
-            <span className="block h-1.5 w-full rounded-full bg-[#dad5cf]" />
-            <span className="block h-1.5 w-3/4 rounded-full bg-[#e6dfd6]" />
-            <span className="block h-1.5 w-2/3 rounded-full bg-[#e2ded9]" />
+            <span className="block h-1.5 w-full rounded-full bg-[#d4d4d4]" />
+            <span className="block h-1.5 w-3/4 rounded-full bg-[#e3e3e3]" />
+            <span className="block h-1.5 w-2/3 rounded-full bg-[#dedede]" />
           </div>
-          <div className="flex flex-1 flex-col justify-between rounded-md border border-[#e7e4df] bg-[#fcfbfa] p-1.5">
+          <div className="flex flex-1 flex-col justify-between rounded-md border border-[#e2e2e2] bg-[#fcfcfc] p-1.5">
             <div className="space-y-1">
-              <span className="block h-1.5 w-3/4 rounded-full bg-[#2b2927]/80" />
-              <span className="block h-1.5 w-1/2 rounded-full bg-[#2b2927]/20" />
+              <span className="block h-1.5 w-3/4 rounded-full bg-[#171717]/80" />
+              <span className="block h-1.5 w-1/2 rounded-full bg-[#171717]/20" />
             </div>
-            <div className="flex items-center justify-between rounded border border-[#e7e4df] bg-white px-1.5 py-1">
-              <span className="h-1 w-6 rounded-full bg-[#2b2927]/20" />
-              <span className="size-2 rounded-full bg-[#c97a2b]" />
+            <div className="flex items-center justify-between rounded border border-[#e2e2e2] bg-white px-1.5 py-1">
+              <span className="h-1 w-6 rounded-full bg-[#171717]/20" />
+              <span className="size-2 rounded-full bg-[#126ac8]" />
             </div>
           </div>
         </div>
-        <div className="flex bg-[#1b1a19] p-2">
+        <div className="flex bg-[#141414] p-2">
           <div className="w-5 shrink-0 space-y-1.5 pr-1.5">
-            <span className="block h-1.5 w-full rounded-full bg-[#33312e]" />
-            <span className="block h-1.5 w-3/4 rounded-full bg-[#3e3730]" />
-            <span className="block h-1.5 w-2/3 rounded-full bg-[#2c2a28]" />
+            <span className="block h-1.5 w-full rounded-full bg-[#2e2e2e]" />
+            <span className="block h-1.5 w-3/4 rounded-full bg-[#383838]" />
+            <span className="block h-1.5 w-2/3 rounded-full bg-[#262626]" />
           </div>
-          <div className="flex flex-1 flex-col justify-between rounded-md border border-white/10 bg-[#141312] p-1.5">
+          <div className="flex flex-1 flex-col justify-between rounded-md border border-white/10 bg-[#0e0e0e] p-1.5">
             <div className="space-y-1">
-              <span className="block h-1.5 w-3/4 rounded-full bg-[#f0ede9]/85" />
-              <span className="block h-1.5 w-1/2 rounded-full bg-[#f0ede9]/25" />
+              <span className="block h-1.5 w-3/4 rounded-full bg-[#ededed]/85" />
+              <span className="block h-1.5 w-1/2 rounded-full bg-[#ededed]/25" />
             </div>
-            <div className="flex items-center justify-between rounded border border-white/10 bg-[#201f1e] px-1.5 py-1">
-              <span className="h-1 w-6 rounded-full bg-[#f0ede9]/25" />
-              <span className="size-2 rounded-full bg-[#e39b4f]" />
+            <div className="flex items-center justify-between rounded border border-white/10 bg-[#181818] px-1.5 py-1">
+              <span className="h-1 w-6 rounded-full bg-[#ededed]/25" />
+              <span className="size-2 rounded-full bg-[#4e9cee]" />
             </div>
           </div>
         </div>
@@ -91,40 +91,40 @@ function ThemePreviewSwatch({ variant }: { readonly variant: ThemeOption["previe
     <div
       aria-hidden="true"
       className={`flex h-20 w-full overflow-hidden rounded-lg border p-2 ${
-        isDark ? "border-white/10 bg-[#1b1a19]" : "border-[#e7e4df] bg-[#f5f3f0]"
+        isDark ? "border-white/10 bg-[#141414]" : "border-[#e2e2e2] bg-[#f2f2f2]"
       }`}
     >
       <div className="w-9 shrink-0 space-y-1.5 pr-2">
         <span
-          className={`block h-1.5 w-full rounded-full ${isDark ? "bg-[#33312e]" : "bg-[#dad5cf]"}`}
+          className={`block h-1.5 w-full rounded-full ${isDark ? "bg-[#2e2e2e]" : "bg-[#d4d4d4]"}`}
         />
-        <span className={`block h-2 w-full rounded ${isDark ? "bg-[#3e3730]" : "bg-[#eae3d9]"}`} />
+        <span className={`block h-2 w-full rounded ${isDark ? "bg-[#383838]" : "bg-[#e3e3e3]"}`} />
         <span
-          className={`block h-1.5 w-3/4 rounded-full ${isDark ? "bg-[#2c2a28]" : "bg-[#e2ded9]"}`}
+          className={`block h-1.5 w-3/4 rounded-full ${isDark ? "bg-[#262626]" : "bg-[#dedede]"}`}
         />
       </div>
       <div
         className={`flex flex-1 flex-col justify-between rounded-md border p-2 ${
-          isDark ? "border-white/10 bg-[#141312]" : "border-[#e7e4df] bg-[#fcfbfa]"
+          isDark ? "border-white/10 bg-[#0e0e0e]" : "border-[#e2e2e2] bg-[#fcfcfc]"
         }`}
       >
         <div className="space-y-1.5">
           <span
-            className={`block h-1.5 w-2/3 rounded-full ${isDark ? "bg-[#f0ede9]/85" : "bg-[#2b2927]/80"}`}
+            className={`block h-1.5 w-2/3 rounded-full ${isDark ? "bg-[#ededed]/85" : "bg-[#171717]/80"}`}
           />
           <span
-            className={`block h-1.5 w-1/2 rounded-full ${isDark ? "bg-[#f0ede9]/25" : "bg-[#2b2927]/20"}`}
+            className={`block h-1.5 w-1/2 rounded-full ${isDark ? "bg-[#ededed]/25" : "bg-[#171717]/20"}`}
           />
         </div>
         <div
           className={`flex items-center justify-between rounded border px-2 py-1 ${
-            isDark ? "border-white/10 bg-[#201f1e]" : "border-[#e7e4df] bg-white"
+            isDark ? "border-white/10 bg-[#181818]" : "border-[#e2e2e2] bg-white"
           }`}
         >
           <span
-            className={`h-1.5 w-10 rounded-full ${isDark ? "bg-[#f0ede9]/25" : "bg-[#2b2927]/20"}`}
+            className={`h-1.5 w-10 rounded-full ${isDark ? "bg-[#ededed]/25" : "bg-[#171717]/20"}`}
           />
-          <span className={`size-2.5 rounded-full ${isDark ? "bg-[#e39b4f]" : "bg-[#c97a2b]"}`} />
+          <span className={`size-2.5 rounded-full ${isDark ? "bg-[#4e9cee]" : "bg-[#126ac8]"}`} />
         </div>
       </div>
     </div>

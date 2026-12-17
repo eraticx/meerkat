@@ -10,8 +10,8 @@ export const THEME_STORAGE_KEY = "meerkat.desktop.theme";
 
 /** 与 styles.css 中 --background 对应的窗口 theme-color，避免冷启动或标题栏色差。 */
 export const THEME_COLORS: Readonly<Record<ResolvedTheme, string>> = {
-  light: "#fcfbfa",
-  dark: "#121211",
+  light: "#fcfcfc",
+  dark: "#0e0e0e",
 };
 
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
