@@ -69,8 +69,8 @@ export function SidebarSessionItem({
         isDragging ? "opacity-40" : ""
       } ${nested ? "pl-8" : "pl-2"} ${
         isSelected
-          ? "bg-[#faecd8] font-medium text-neutral-900 dark:bg-[#423a31] dark:text-[#f8ede0]"
-          : "text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+          ? "bg-sidebar-selected font-medium text-sidebar-selected-foreground"
+          : "text-sidebar-foreground/75 hover:bg-sidebar-accent/65 hover:text-sidebar-foreground"
       }`}
     >
       <div className="flex min-w-0 flex-1 items-start">
@@ -109,7 +109,7 @@ export function SidebarSessionItem({
               role="img"
               aria-label={t("{count} 条未读消息", { count: unreadCount })}
               title={t("{count} 条未读消息", { count: unreadCount })}
-              className="mr-1 size-1.5 shrink-0 rounded-full bg-blue-500"
+              className="mr-1 size-1.5 shrink-0 rounded-full bg-brand"
             />
           ) : null}
           <div className="relative flex size-5 shrink-0 items-center justify-center">

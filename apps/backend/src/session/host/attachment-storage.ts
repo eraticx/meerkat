@@ -185,7 +185,7 @@ export class SessionAttachmentStorage {
       !Array.isArray(message.content)
     )
       return message;
-    const content = await Promise.all(
+    const hydrated = await Promise.all(
       message.content.map(async (block) => {
         if (block.type !== "text") return block;
         const id = attachmentIdFromText(block.text);
@@ -197,6 +197,12 @@ export class SessionAttachmentStorage {
         return image;
       }),
     );
+    const hasImages = hydrated.some((block) => block.type === "image");
+    // 纯图片用户消息在模型请求中移除空文本占位块，避免部分提供商拒绝空文本输入。
+    const content =
+      message.role === "user" && hasImages
+        ? hydrated.filter((block) => block.type !== "text" || block.text.length > 0)
+        : hydrated;
     return { ...message, content } as AgentMessage;
   }
 

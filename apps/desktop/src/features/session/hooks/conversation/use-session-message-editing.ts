@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { replaceSessionMessage, setSessionModel } from "@meerkat/local-client";
 import {
-  hasQuotedMessageInstruction,
+  hasSessionInputContent,
   type LastUsedModel,
   type QuotedReferenceEntry,
   type Session,
@@ -34,28 +34,33 @@ export function useSessionMessageEditing(options: SessionMessageEditingOptions) 
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [editQuotes, setEditQuotes] = useState<readonly QuotedReferenceEntry[]>([]);
+  const [editHasImages, setEditHasImages] = useState(false);
 
   useEffect(() => {
     setEditingEntryId(null);
     setEditDraft("");
     setEditQuotes([]);
+    setEditHasImages(false);
   }, [options.sessionId]);
 
   const startEditingMessage = (
     entryId: string,
     content: string,
     quotes: readonly QuotedReferenceEntry[] = [],
+    hasImages = false,
   ): void => {
     if (options.isSessionActive || options.isMutating) return;
     setEditingEntryId(entryId);
     setEditDraft(content);
     setEditQuotes(quotes);
+    setEditHasImages(hasImages);
   };
 
   const cancelEditingMessage = (): void => {
     setEditingEntryId(null);
     setEditDraft("");
     setEditQuotes([]);
+    setEditHasImages(false);
   };
 
   const submitEditedMessage = async (): Promise<void> => {
@@ -67,7 +72,11 @@ export function useSessionMessageEditing(options: SessionMessageEditingOptions) 
     if (
       !sessionId ||
       !entryId ||
-      !hasQuotedMessageInstruction(body, editQuotes) ||
+      !hasSessionInputContent({
+        body,
+        quotes: editQuotes,
+        attachmentCount: editHasImages ? 1 : 0,
+      }) ||
       options.isSessionActive ||
       options.isMutating
     ) {

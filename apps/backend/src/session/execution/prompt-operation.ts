@@ -1,4 +1,8 @@
-import { attachmentIdFromText, IMAGE_REQUEST_INTENT } from "@meerkat/protocol";
+import {
+  attachmentIdFromText,
+  hasSessionInputContent,
+  IMAGE_REQUEST_INTENT,
+} from "@meerkat/protocol";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { QuotedUserMessage, RunAcceptance, RunHandle } from "@meerkat/protocol";
@@ -164,9 +168,23 @@ export async function replaceLastUserMessage(
   text: string,
   loadImages: (ids: readonly string[]) => Promise<ImageContent[]>,
   startPrompt: (text: string, images: ImageContent[]) => Promise<RunAcceptance>,
+  quoted?: QuotedUserMessage,
 ): Promise<RunAcceptance> {
   const replacement = prepareLastUserMessageReplacement(session, entryId);
   const images = [...replacement.images, ...(await loadImages(replacement.attachmentIds))];
+  if (text.trim().length === 0 && images.length === 0) {
+    throw new ApiServiceError("INVALID_REQUEST", "消息内容与图片附件不能同时为空。");
+  }
+  if (
+    quoted &&
+    !hasSessionInputContent({
+      body: quoted.body,
+      quotes: quoted.quotes,
+      attachmentCount: images.length,
+    })
+  ) {
+    throw new ApiServiceError("INVALID_REQUEST", "引用消息必须包含正文、至少一条批注或图片附件。");
+  }
   return startPrompt(text, images);
 }
 

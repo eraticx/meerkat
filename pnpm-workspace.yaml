@@ -100,6 +100,3 @@ minimumReleaseAgeExclude:
   - "@earendil-works/pi-schema@1.10.0"
   - "@earendil-works/pi-telemetry@1.10.0"
   - "@earendil-works/pi-tui@1.10.0"
-
-patchedDependencies:
-  "@earendil-works/pi-ai@1.10.0": patches/@earendil-works__pi-ai@1.10.0.patch

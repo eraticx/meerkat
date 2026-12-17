@@ -32,8 +32,8 @@ export function CanvasProjectSidebar({
             variant="ghost"
             aria-pressed={section === id}
             className={cn(
-              "h-10 w-full justify-start gap-3 px-3 text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-              section === id && "bg-sidebar-accent font-semibold text-sidebar-accent-foreground",
+              "h-10 w-full justify-start gap-3 px-3 text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
+              section === id && "bg-sidebar-selected font-medium text-sidebar-selected-foreground",
             )}
             onClick={() => onSectionChange(id)}
           >

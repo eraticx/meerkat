@@ -71,7 +71,7 @@ export function SessionCompactionSettings() {
 
   return (
     <article
-      className="rounded-xl border bg-card p-5 sm:p-6"
+      className="rounded-xl border bg-card p-5 shadow-2xs sm:p-6"
       aria-labelledby="session-compaction-heading"
     >
       <form onSubmit={submit} aria-busy={isLoading || isSaving}>
@@ -160,7 +160,7 @@ export function SessionCompactionSettings() {
                     setValue(event.target.value);
                     setIsSaved(false);
                   }}
-                  className="h-9 w-28 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+                  className="h-9 w-28 rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
                 />
                 <span className="text-muted-foreground">%</span>
               </div>
@@ -177,11 +177,14 @@ export function SessionCompactionSettings() {
 
             <p className="text-sm leading-6 text-muted-foreground">
               {t("自动压缩需要模型上下文长度")}{" "}
-              <Link to="/settings" className="text-primary underline underline-offset-4">
+              <Link
+                to="/settings"
+                className="font-medium text-brand underline decoration-brand/45 underline-offset-4 transition-colors hover:decoration-brand"
+              >
                 {t("配置模型")}
               </Link>
             </p>
-            <div className="rounded-md border bg-muted/20 p-4 text-sm leading-6">
+            <div className="rounded-lg border bg-surface-subtle p-4 text-sm leading-6">
               <p className="font-medium">{t("近期上下文")}</p>
               <p className="mt-1 text-muted-foreground">{t("近期上下文说明")}</p>
             </div>

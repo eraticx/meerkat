@@ -22,7 +22,7 @@ import { mergeCanvasGeneratedMedia } from "../state/primary-image";
 
 /** 业务草稿已有同步本地备份与执行前显式 flush，自动保存等待用户停手后再落盘。 */
 const DRAFT_AUTO_SAVE_DELAY_MS = 3_000;
-/** 拖拽与缩放等离散布局操作合并提交，避免微调频繁写入。 */
+/** 节点拖拽与分组等布局操作合并提交，避免微调频繁写入。 */
 const LAYOUT_AUTO_SAVE_DELAY_MS = 1_500;
 
 /** 业务草稿与布局独立保存；未保存编辑有即时本地备份，冲突和轮询不会覆盖输入。 */

@@ -196,10 +196,13 @@ export function TerminalPanel({ workspace }: { readonly workspace: TerminalWorks
             )}
           </div>
         )}
-        <div role="tabpanel" className="min-h-0 flex-1 bg-[#18191c] px-2 py-1">
+        <div
+          role="tabpanel"
+          className="min-h-0 flex-1 border-t border-border/70 bg-surface-subtle px-2.5 py-1.5"
+        >
           <div ref={viewport} className="h-full overflow-hidden" />
         </div>
-        <div className="flex shrink-0 items-center gap-3 px-3 py-1 text-[11px] text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-3 border-t border-border/60 bg-background px-3 py-1 text-[11px] text-muted-foreground">
           <span title={title} className="min-w-0 flex-1 truncate" dir="auto">
             {title}
           </span>

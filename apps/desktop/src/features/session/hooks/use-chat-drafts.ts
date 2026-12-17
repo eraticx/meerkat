@@ -122,12 +122,13 @@ export function useChatDrafts(
     }
   }, []);
 
-  /** 冻结并立即清空当前输入；上传未完成或正在等待受理时返回 null，支持带批注引用时允许空正文提交。 */
+  /** 冻结并立即清空当前输入；上传未完成或正在等待受理时返回 null，携带图片或带批注引用时允许空正文提交。 */
   const beginSubmission = useCallback(
     (options?: { readonly allowEmptyText?: boolean }): ChatDraftSubmission | null => {
       const existing = records.current.get(key);
       if (existing && (existing.isUploading || existing.isSending)) return null;
-      if (!options?.allowEmptyText && !existing?.text.trim()) return null;
+      const hasAttachments = (existing?.attachments.length ?? 0) > 0;
+      if (!options?.allowEmptyText && !hasAttachments && !existing?.text.trim()) return null;
       const record = existing ?? getOrCreate(key);
       if (!record) return null;
       const text = record.text;

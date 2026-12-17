@@ -25,7 +25,7 @@ import {
   newVideoNode,
   removeCanvasReferences,
 } from "../state/draft";
-import { CanvasSurface } from "./canvas-surface";
+import { CanvasSurface, type CanvasSurfaceHandle } from "./canvas-surface";
 import { CanvasToolbar } from "./canvas-toolbar";
 import { CanvasExecutionSummaryBar } from "./execution-status";
 import { CanvasNodeComposer } from "./node-composer";
@@ -45,7 +45,7 @@ export function VideoCanvas({
 }) {
   const document = useCanvasDocument(projectId);
   const images = useCanvasImages(document);
-  const canvasRef = useRef<HTMLElement | null>(null);
+  const surfaceRef = useRef<CanvasSurfaceHandle | null>(null);
   const [section, setSection] = useState<CanvasProjectSection>("canvas");
   const [panel, setPanel] = useState<"settings" | "history" | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -106,12 +106,13 @@ export function VideoCanvas({
    * @param point 右键菜单指定的新节点左上角画布坐标，传入时保持当前视口。
    */
   const create = (type: "image" | "video", point?: { readonly x: number; readonly y: number }) => {
-    const pane = canvasRef.current;
-    if (!pane) return;
+    const size = type === "video" ? CANVAS_VIDEO_CARD_SIZE : { width: 256, height: 256 };
+    const center = point ? null : surfaceRef.current?.getViewportCenter();
+    const origin =
+      point ?? (center ? { x: center.x - size.width / 2, y: center.y - size.height / 2 } : null);
+    if (!origin) return;
     const index = document.draft.nodes.length + 1;
     const next = type === "video" ? newVideoNode(`视频 ${index}`) : newImageNode(`图片 ${index}`);
-    const size = type === "video" ? CANVAS_VIDEO_CARD_SIZE : { width: 256, height: 256 };
-    const viewport = document.layout?.viewport ?? { x: 0, y: 0, zoom: 1 };
     const changed = document.change((definition) => ({
       ...definition,
       nodes: [...definition.nodes, next],
@@ -119,15 +120,7 @@ export function VideoCanvas({
     if (!changed) return;
     document.changeLayout((layout) => ({
       ...layout,
-      positions: {
-        ...layout.positions,
-        [next.nodeId]: point
-          ? { x: point.x, y: point.y }
-          : {
-              x: (pane.clientWidth / 2 - viewport.x) / viewport.zoom - size.width / 2,
-              y: (pane.clientHeight / 2 - viewport.y) / viewport.zoom - size.height / 2,
-            },
-      },
+      positions: { ...layout.positions, [next.nodeId]: { x: origin.x, y: origin.y } },
     }));
     selectNode(next.nodeId, !point);
   };
@@ -280,7 +273,7 @@ export function VideoCanvas({
         <CanvasProjectSidebar section={section} onSectionChange={setSection} />
         <div className="flex min-w-0 flex-1 flex-col">
           {document.conflict ? (
-            <div className="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-xs">
               <span>版本冲突，自动保存已暂停。本地草稿已保留。</span>
               <Button
                 size="sm"
@@ -306,7 +299,7 @@ export function VideoCanvas({
           {execution.pending ? (
             <div
               role="status"
-              className="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs"
+              className="flex flex-wrap items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-xs"
             >
               <span>尚未确认后台是否接收本次提交。查询只读取执行记录。</span>
               <Button
@@ -368,7 +361,6 @@ export function VideoCanvas({
             ) : null}
             {/* 隐藏画布时保留实例和尺寸，切回后继续使用原视口与选中状态。 */}
             <main
-              ref={canvasRef}
               aria-label="项目画布"
               aria-hidden={section !== "canvas"}
               inert={section !== "canvas"}
@@ -382,6 +374,7 @@ export function VideoCanvas({
                   selected={selected}
                   selectedEdges={selectedEdges}
                   focusRequest={focusRequest}
+                  surfaceRef={surfaceRef}
                   editor={
                     mediaNode && mediaNode.nodeId === editorNodeId
                       ? {

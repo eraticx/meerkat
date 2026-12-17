@@ -81,7 +81,7 @@ export function UserQuoteReferences({
               </div>
               {comment ? (
                 <div className="mt-1 text-sm leading-6 text-foreground">
-                  <span className="mr-1.5 text-xs font-medium text-primary/80">{t("批注")}</span>
+                  <span className="mr-1.5 text-xs font-medium text-brand">{t("批注")}</span>
                   <span className="whitespace-pre-wrap break-words" data-locale-skip>
                     {comment}
                   </span>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AlertCircle, Check, Copy, LoaderCircle, Pencil, RotateCcw, X } from "lucide-react";
 import {
-  hasQuotedMessageInstruction,
+  hasSessionInputContent,
   type ImageRequest,
   type PiAgentMessage,
   type QuotedReferenceEntry,
@@ -18,6 +18,7 @@ import { CollapsibleUserContent } from "./collapsible-user-content";
 import {
   UserContent,
   UserImages,
+  userMessageHasImages,
   userMessageText,
 } from "@/features/image-generation/components/message-images";
 import { isImeCompositionEvent } from "@/lib/keyboard";
@@ -194,6 +195,7 @@ export function MessageRow({
     entryId: string,
     content: string,
     quotes: readonly QuotedReferenceEntry[],
+    hasImages?: boolean,
   ) => void;
   readonly onEditDraftChange?: (content: string) => void;
   readonly onEditQuotesChange?: (quotes: readonly QuotedReferenceEntry[]) => void;
@@ -202,6 +204,14 @@ export function MessageRow({
 }) {
   if (message.role === "user") {
     const content = quotedMessage?.body ?? userMessageText(message.content);
+    const hasImages = userMessageHasImages(message.content);
+    const canSubmitEdit = imageRequest
+      ? editDraft.trim().length > 0
+      : hasSessionInputContent({
+          body: editDraft,
+          quotes: editQuotes,
+          attachmentCount: hasImages ? 1 : 0,
+        });
     return (
       <Message
         align="end"
@@ -237,7 +247,7 @@ export function MessageRow({
                     !isImeCompositionEvent(event)
                   ) {
                     event.preventDefault();
-                    onSubmitEditing();
+                    if (canSubmitEdit && !isMutating) onSubmitEditing();
                   }
                 }}
               />
@@ -259,7 +269,7 @@ export function MessageRow({
                 </button>
                 <button
                   type="button"
-                  disabled={!hasQuotedMessageInstruction(editDraft, editQuotes) || isMutating}
+                  disabled={!canSubmitEdit || isMutating}
                   className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2 text-xs text-primary-foreground hover:bg-primary/80 disabled:pointer-events-none disabled:opacity-50"
                   onClick={onSubmitEditing}
                 >
@@ -274,7 +284,7 @@ export function MessageRow({
             </div>
           ) : (
             <Bubble align="end" variant="muted" className="max-w-full">
-              <BubbleContent className="rounded-2xl bg-muted/60 px-4 py-2.5 leading-6 whitespace-pre-wrap text-foreground">
+              <BubbleContent className="rounded-2xl border-border/60 bg-surface-subtle px-4 py-2.5 leading-6 whitespace-pre-wrap text-foreground">
                 {!quotedMessage || quotedMessage.body.trim() ? (
                   <CollapsibleUserContent
                     collapsible={Boolean(content.trim())}
@@ -326,7 +336,9 @@ export function MessageRow({
               title={t("编辑消息")}
               aria-label={t("编辑最后一条消息")}
               className="flex size-6 items-center justify-center rounded text-muted-foreground/70 opacity-0 transition-opacity hover:bg-muted/60 hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
-              onClick={() => onStartEditing(entryId, content, quotedMessage?.quotes ?? [])}
+              onClick={() =>
+                onStartEditing(entryId, content, quotedMessage?.quotes ?? [], hasImages)
+              }
             >
               <Pencil className="size-3.5" />
             </button>

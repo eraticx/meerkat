@@ -25,29 +25,47 @@ import { parseLocalFileLink } from "@/lib/local-file-link";
  * pre 保留 Streamdown 的块标记逻辑，代码和图表分别使用对应的插件渲染入口。
  */
 const defaultComponents: Components = {
-  p: (props) => <p className="my-2 first:mt-0 last:mb-0">{props.children}</p>,
-  h1: (props) => <h1 className="mt-4 mb-2 text-lg font-semibold first:mt-0">{props.children}</h1>,
-  h2: (props) => <h2 className="mt-4 mb-2 text-base font-semibold first:mt-0">{props.children}</h2>,
-  h3: (props) => <h3 className="mt-3 mb-1.5 text-sm font-semibold first:mt-0">{props.children}</h3>,
+  p: (props) => <p className="my-2.5 leading-6 first:mt-0 last:mb-0">{props.children}</p>,
+  h1: (props) => (
+    <h1 className="mt-5 mb-2.5 text-lg font-semibold tracking-tight first:mt-0">
+      {props.children}
+    </h1>
+  ),
+  h2: (props) => (
+    <h2 className="mt-5 mb-2 text-base font-semibold tracking-tight first:mt-0">
+      {props.children}
+    </h2>
+  ),
+  h3: (props) => (
+    <h3 className="mt-4 mb-1.5 text-sm font-semibold tracking-tight first:mt-0">
+      {props.children}
+    </h3>
+  ),
   h4: (props) => <h4 className="mt-3 mb-1.5 text-sm font-medium first:mt-0">{props.children}</h4>,
   ul: (props) => <ul className="my-2 list-disc space-y-1 pl-5">{props.children}</ul>,
   ol: (props) => <ol className="my-2 list-decimal space-y-1 pl-5">{props.children}</ol>,
   li: (props) => <li className="leading-6 [&>p]:my-0">{props.children}</li>,
   blockquote: (props) => (
-    <blockquote className="my-2 border-l-2 pl-3 text-muted-foreground">{props.children}</blockquote>
+    <blockquote className="my-2.5 border-l-2 border-brand/45 pl-3 text-muted-foreground">
+      {props.children}
+    </blockquote>
   ),
   a: (props) => <MarkdownAnchor href={props.href}>{props.children}</MarkdownAnchor>,
-  hr: () => <hr className="my-4 border-t" />,
+  hr: () => <hr className="my-4 border-t border-border/80" />,
   code: MarkdownCode,
   table: (props) => (
-    <div className="my-2 overflow-x-auto">
+    <div className="my-2.5 overflow-x-auto rounded-lg border border-border/80">
       <table className="w-full border-collapse text-xs">{props.children}</table>
     </div>
   ),
   th: (props) => (
-    <th className="border bg-muted/50 px-2 py-1 text-left font-medium">{props.children}</th>
+    <th className="border-b border-border/80 bg-surface-subtle px-2.5 py-1.5 text-left font-medium text-foreground">
+      {props.children}
+    </th>
   ),
-  td: (props) => <td className="border px-2 py-1 align-top">{props.children}</td>,
+  td: (props) => (
+    <td className="border-t border-border/60 px-2.5 py-1.5 align-top">{props.children}</td>
+  ),
   img: (props) => (
     <img
       src={props.src}
@@ -76,7 +94,7 @@ function MarkdownCode({
   const incomplete = useIsCodeFenceIncomplete();
   if (!("data-block" in props)) {
     return (
-      <code className="rounded border border-border/50 bg-muted/70 px-1.5 py-0.5 font-mono text-[0.8125em] text-foreground">
+      <code className="rounded-md border border-border/70 bg-surface-subtle px-1.5 py-0.5 font-mono text-[0.8125em] text-foreground">
         {children}
       </code>
     );
@@ -115,7 +133,7 @@ function MarkdownAnchor({
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="font-medium underline underline-offset-2 hover:text-foreground/80"
+      className="font-medium text-brand underline decoration-brand/45 underline-offset-3 transition-colors hover:decoration-brand"
       onClick={(event) => {
         if (!href || event.defaultPrevented) return;
         if (onFileLinkClick?.(href)) {

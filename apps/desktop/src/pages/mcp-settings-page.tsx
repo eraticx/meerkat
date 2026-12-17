@@ -230,7 +230,7 @@ export function McpSettingsPage() {
         >
           <Dialog.Portal>
             <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-3rem)] w-[42rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-md border bg-background p-5 text-foreground shadow-lg outline-none">
+            <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-3rem)] w-[42rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
               <Dialog.Title className="text-base font-semibold">
                 {formState?.kind === "edit" ? t("编辑 MCP 服务") : t("新增 MCP 服务")}
               </Dialog.Title>
@@ -274,7 +274,7 @@ function DeleteMcpServerDialog({
     >
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/40" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-96 max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border bg-background p-5 text-foreground shadow-lg outline-none">
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-96 max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
           <AlertDialog.Title className="text-base font-semibold">
             {t("删除 MCP 服务？")}
           </AlertDialog.Title>

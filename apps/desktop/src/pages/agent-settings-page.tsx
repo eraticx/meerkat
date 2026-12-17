@@ -212,7 +212,7 @@ function AgentFormDialog({
     <Dialog.Root open={agent !== null} onOpenChange={(open) => !open && !isSaving && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/40" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-3rem)] w-[46rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-md border bg-background p-5 shadow-lg outline-none">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-3rem)] w-[46rem] max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
           <Dialog.Title className="text-base font-semibold">
             {current ? t("编辑智能体") : t("新增智能体")}
           </Dialog.Title>
@@ -235,7 +235,7 @@ function AgentFormDialog({
                 maxLength={50}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                className="h-9 w-full rounded-md border bg-background px-3 outline-none focus-visible:border-ring"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
               />
             </label>
             <label className="block space-y-1.5 text-sm">
@@ -245,7 +245,7 @@ function AgentFormDialog({
                 rows={3}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
-                className="w-full resize-y rounded-md border bg-background px-3 py-2 outline-none focus-visible:border-ring"
+                className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
               />
             </label>
             <label className="block space-y-1.5 text-sm">
@@ -255,7 +255,7 @@ function AgentFormDialog({
                 rows={12}
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
-                className="w-full resize-y rounded-md border bg-background px-3 py-2 font-mono text-xs leading-5 outline-none focus-visible:border-ring"
+                className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
               />
             </label>
             <AgentToolPolicyField value={toolPolicy} disabled={isSaving} onChange={setToolPolicy} />
@@ -293,7 +293,7 @@ function DeleteAgentDialog({
     >
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/40" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-96 max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-md border bg-background p-5 shadow-lg outline-none">
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 w-96 max-w-[calc(100vw-3rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border/80 bg-popover p-5 text-popover-foreground shadow-xl outline-none">
           <AlertDialog.Title className="text-base font-semibold">
             {t("删除智能体？")}
           </AlertDialog.Title>

@@ -45,7 +45,7 @@ export function WorktreeLocationMenu({
           disabled={disabled}
           aria-label="选择工作位置"
           title={selected ?? project.rootPath}
-          className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 data-popup-open:bg-muted/60"
+          className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 data-popup-open:bg-muted/60"
         >
           {selected ? <GitFork className="size-4" /> : <Laptop className="size-4" />}
           <span>{selected ? "工作树" : "本地"}</span>

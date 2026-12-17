@@ -4,12 +4,12 @@ import { t } from "@/lib/i18n";
 
 const CHANGE_KINDS: Record<ProjectChangeKind, { readonly label: string; readonly color: string }> =
   {
-    added: { label: "新增", color: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
-    modified: { label: "修改", color: "bg-amber-500/10 text-amber-700 dark:text-amber-300" },
-    deleted: { label: "删除", color: "bg-red-500/10 text-red-700 dark:text-red-300" },
-    renamed: { label: "重命名", color: "bg-sky-500/10 text-sky-700 dark:text-sky-300" },
-    copied: { label: "复制", color: "bg-sky-500/10 text-sky-700 dark:text-sky-300" },
-    conflicted: { label: "冲突", color: "bg-red-500/10 text-red-700 dark:text-red-300" },
+    added: { label: "新增", color: "bg-success/12 text-success" },
+    modified: { label: "修改", color: "bg-warning/15 text-warning" },
+    deleted: { label: "删除", color: "bg-destructive/12 text-destructive" },
+    renamed: { label: "重命名", color: "bg-info/12 text-info" },
+    copied: { label: "复制", color: "bg-info/12 text-info" },
+    conflicted: { label: "冲突", color: "bg-destructive/12 text-destructive" },
   };
 
 /** Labels the file change consistently in response cards, file lists and operation details. */

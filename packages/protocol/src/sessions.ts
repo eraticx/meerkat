@@ -236,6 +236,21 @@ export function hasQuotedMessageInstruction(
   return quotes.some((entry) => Boolean(normalizeQuotedReference(entry).comment));
 }
 
+/**
+ * 判断普通会话用户输入是否具备可发送内容：正文非空、至少一条引用含批注或包含至少一张图片附件。
+ *
+ * @param input - 用户正文、引用列表与图片附件数量。
+ * @returns 满足任一有效输入条件时返回 true。
+ */
+export function hasSessionInputContent(input: {
+  readonly body?: string;
+  readonly quotes?: readonly QuotedReferenceEntry[];
+  readonly attachmentCount?: number;
+}): boolean {
+  if ((input.attachmentCount ?? 0) > 0) return true;
+  return hasQuotedMessageInstruction(input.body ?? "", input.quotes ?? []);
+}
+
 const quotedUserMessageBaseSchema = z
   .object({
     body: z.string().trim().max(1_000_000),
@@ -243,24 +258,14 @@ const quotedUserMessageBaseSchema = z
   })
   .strict();
 
-const quotedUserMessageInstructionCheck = (value: {
-  readonly body: string;
-  readonly quotes: readonly QuotedReferenceEntry[];
-}) => hasQuotedMessageInstruction(value.body, value.quotes);
-
-export const quotedUserMessageSchema = quotedUserMessageBaseSchema.refine(
-  quotedUserMessageInstructionCheck,
-  "引用消息必须包含正文或至少一条批注。",
-);
+export const quotedUserMessageSchema = quotedUserMessageBaseSchema;
 
 /** Native Custom Entry associated with a persisted Pi user message, not model context. */
 export const QUOTED_USER_ENTRY_TYPE = "custom.user.quote";
-export const quotedUserEntryDataSchema = quotedUserMessageBaseSchema
-  .extend({
-    version: z.literal(1),
-    targetEntryId: z.string().min(1),
-  })
-  .refine(quotedUserMessageInstructionCheck, "引用消息必须包含正文或至少一条批注。");
+export const quotedUserEntryDataSchema = quotedUserMessageBaseSchema.extend({
+  version: z.literal(1),
+  targetEntryId: z.string().min(1),
+});
 
 /** 提取引用消息用于标题、时间线和 Trace 摘要的用户指令文本；总正文为空时回退至首条批注。 */
 export function quotedMessageSummary(quoted: QuotedUserMessage): string {
@@ -273,32 +278,94 @@ export function quotedMessageSummary(quoted: QuotedUserMessage): string {
   return "";
 }
 
+const sessionMessageRequestFields = {
+  message: z.string().trim().max(1_000_000),
+  attachmentIds: z.array(compactUuidSchema).max(10).optional(),
+  quotedMessage: quotedUserMessageSchema.optional(),
+};
+
+function validateSessionMessageRequest(
+  value: {
+    readonly imageRequest?: unknown;
+    readonly message: string;
+    readonly attachmentIds?: readonly string[] | undefined;
+    readonly quotedMessage?: QuotedUserMessage | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const attachmentCount = value.attachmentIds?.length ?? 0;
+  if (value.imageRequest) {
+    if (value.message.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["message"],
+        message: "图片请求必须提供非空描述。",
+      });
+    }
+    return;
+  }
+  if (value.message.length === 0 && attachmentCount === 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["message"],
+      message: "消息内容与图片附件不能同时为空。",
+    });
+  }
+  if (
+    value.quotedMessage &&
+    !hasSessionInputContent({
+      body: value.quotedMessage.body,
+      quotes: value.quotedMessage.quotes,
+      attachmentCount,
+    })
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["quotedMessage"],
+      message: "引用消息必须包含正文、至少一条批注或图片附件。",
+    });
+  }
+}
+
 export const promptSessionRequestSchema = z
   .object({
     imageRequest: imageRequestSchema.optional(),
-    message: z.string().trim().min(1).max(1_000_000),
-    attachmentIds: z.array(compactUuidSchema).max(10).optional(),
-    quotedMessage: quotedUserMessageSchema.optional(),
+    ...sessionMessageRequestFields,
   })
-  .strict();
+  .strict()
+  .superRefine(validateSessionMessageRequest);
 
-export const queueSessionMessageRequestSchema = promptSessionRequestSchema.omit({
-  imageRequest: true,
-});
+export const queueSessionMessageRequestSchema = z
+  .object(sessionMessageRequestFields)
+  .strict()
+  .superRefine(validateSessionMessageRequest);
 
 /** Replaces the active branch's latest user message and starts a new response branch. */
 export const replaceSessionMessageRequestSchema = z
   .object({
     imageRequest: imageRequestSchema.optional(),
     entryId: z.string().min(1),
-    message: z.string().trim().min(1).max(1_000_000),
+    message: z.string().trim().max(1_000_000),
     quotedMessage: quotedUserMessageSchema.optional(),
   })
   .strict()
-  .refine(
-    (value) => !value.imageRequest || value.imageRequest.replacesUserEntryId === value.entryId,
-    "图片替换请求必须关联目标用户 Entry。",
-  );
+  .superRefine((value, ctx) => {
+    if (!value.imageRequest) return;
+    if (value.imageRequest.replacesUserEntryId !== value.entryId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["imageRequest"],
+        message: "图片替换请求必须关联目标用户 Entry。",
+      });
+    }
+    if (value.message.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["message"],
+        message: "图片请求必须提供非空描述。",
+      });
+    }
+  });
 
 export const compactSessionRequestSchema = z
   .object({ customInstructions: z.string().trim().min(1).max(100_000).optional() })

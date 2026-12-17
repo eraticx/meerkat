@@ -43,7 +43,19 @@ export class RunInputQueue {
       if (message.role !== "user") return;
       const content = message.content;
       const first = Array.isArray(content) ? content[0] : undefined;
-      const text = typeof content === "string" ? content : first?.type === "text" ? first.text : "";
+      const rawText =
+        typeof content === "string" ? content : first?.type === "text" ? first.text : "";
+      const imageCount = Array.isArray(content)
+        ? content.filter((block) => block.type === "image").length
+        : 0;
+      const text =
+        rawText.trim().length > 0
+          ? rawText
+          : imageCount > 1
+            ? `[${imageCount} 张图片]`
+            : imageCount === 1
+              ? "[图片]"
+              : rawText;
       this.pending.set(message, { item: { id: toCompactUuid(randomUUID()), text }, mode, discard });
       this.changed?.();
     };

@@ -14,7 +14,7 @@ import { t, useLocaleStore } from "@/lib/i18n";
 import { imageProviderLabels, modelProviderTypeLabels } from "@/lib/model-endpoints";
 
 const fieldClassName =
-  "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60";
+  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60";
 
 /** 已选模型分类、适用的媒体服务商和共享连接。null 表示清除密钥。 */
 export interface ModelProviderFormValues {

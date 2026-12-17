@@ -53,8 +53,9 @@ export function ComposerWorkspaceInfo({
   const branchLabel = context?.scope === scope ? context.label : "读取分支...";
   const averageFirstTokenMs = workspace.view?.performance?.averageFirstTokenMs ?? null;
   const tokensPerSecond = workspace.view?.performance?.tokensPerSecond ?? null;
+  // 固定单行高度与工作位置按钮对齐，避免普通/项目对话切换或分支名变化时输入框上下跳动。
   return (
-    <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+    <div className="mt-3 flex h-7 min-w-0 items-center gap-x-5 overflow-x-clip text-xs text-muted-foreground">
       <span className="flex min-w-0 max-w-[50%] items-center gap-2" title={project?.rootPath}>
         {usesGit ? (
           <FolderOpen className="size-4 shrink-0" aria-hidden="true" />

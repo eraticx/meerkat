@@ -33,7 +33,7 @@ import {
 import { MiniMaxProfileFields, VideoOptionsFields } from "./video-model-form";
 
 const fieldClassName =
-  "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60";
+  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60";
 
 /** Validated model values collected by the shared model-ID form. */
 export type ModelFormValues = CreateModelProviderModelRequest;

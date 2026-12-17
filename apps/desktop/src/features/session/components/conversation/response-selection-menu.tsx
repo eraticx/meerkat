@@ -172,7 +172,7 @@ export function ResponseSelectionMenu({
     if (!document.getElementById(QUOTE_ANCHOR_STYLE_ID)) {
       const style = document.createElement("style");
       style.id = QUOTE_ANCHOR_STYLE_ID;
-      style.textContent = `::highlight(${QUOTE_ANCHOR_HIGHLIGHT}) { background-color: color-mix(in oklch, var(--primary) 18%, transparent); }`;
+      style.textContent = `::highlight(${QUOTE_ANCHOR_HIGHLIGHT}) { background-color: color-mix(in oklch, var(--brand) 22%, transparent); }`;
       document.head.appendChild(style);
     }
     try {
@@ -217,7 +217,7 @@ export function ResponseSelectionMenu({
         className="fixed z-50 rounded-xl border border-border/80 bg-popover p-2.5 text-popover-foreground shadow-lg"
       >
         <p
-          className="mb-2 truncate border-l-2 border-primary/40 pl-2 text-xs text-muted-foreground"
+          className="mb-2 truncate border-l-2 border-brand/60 pl-2 text-xs text-muted-foreground"
           data-locale-skip
         >
           {excerptPreview}

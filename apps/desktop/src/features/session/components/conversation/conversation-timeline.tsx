@@ -1,6 +1,7 @@
 import { attachmentIdFromText, quotedMessageSummary } from "@meerkat/protocol";
 import { createContext, useContext, useMemo, useState } from "react";
 import type { PiAgentMessage, PiAssistantMessage, QuotedUserMessage } from "@meerkat/protocol";
+import { t } from "@/lib/i18n";
 
 /** 对话轮次结构定义 */
 export interface ConversationTurn {
@@ -20,12 +21,12 @@ interface ConversationTimelineProps {
 }
 
 /**
- * 提取用户消息纯文本
+ * 提取用户消息纯文本；无正文但含图片时返回可读的图片数量预览。
  */
 function extractUserText(content: unknown): string {
   if (typeof content === "string") return content.trim();
   if (Array.isArray(content)) {
-    return content
+    const text = content
       .flatMap((block: { type?: string; text?: string }) =>
         block &&
         block.type === "text" &&
@@ -36,6 +37,21 @@ function extractUserText(content: unknown): string {
       )
       .join("")
       .trim();
+    if (text) return text;
+    let imageCount = 0;
+    for (const block of content as ReadonlyArray<{ type?: string; text?: string }>) {
+      if (
+        block &&
+        (block.type === "image" ||
+          (block.type === "text" &&
+            typeof block.text === "string" &&
+            Boolean(attachmentIdFromText(block.text))))
+      ) {
+        imageCount += 1;
+      }
+    }
+    if (imageCount > 1) return `[${t("{count} 张图片", { count: imageCount })}]`;
+    if (imageCount === 1) return `[${t("图片")}]`;
   }
   return "";
 }
@@ -188,14 +204,14 @@ export function ConversationTimeline({
             onMouseEnter={() => setHoveredIndex(index)}
             onClick={() => onSelectTurn(turn)}
           >
-            {/* 刻度线：默认等宽对齐；当前视口内可见轮次为中深灰，其余为浅灰；鼠标悬停时平滑拉长为长横线 */}
+            {/* 刻度线：默认等宽对齐；当前视口内可见轮次采用中高对比，其余保持轻量；悬停时平滑伸长 */}
             <div
               className={`h-[2.5px] rounded-[1.5px] transition-all duration-200 ease-out ${
                 isHovered
                   ? "w-6 bg-foreground"
                   : isActive
-                    ? "w-3 bg-[#808182] dark:bg-muted-foreground/85"
-                    : "w-3 bg-[#d8d8d8] dark:bg-muted-foreground/30 group-hover:w-6 group-hover:bg-foreground"
+                    ? "w-3 bg-muted-foreground/75"
+                    : "w-3 bg-border group-hover:w-6 group-hover:bg-foreground"
               }`}
             />
 

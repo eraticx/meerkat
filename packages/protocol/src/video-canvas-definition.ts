@@ -148,7 +148,11 @@ export const canvasDefinitionSchema = z
   });
 export type CanvasDefinition = z.infer<typeof canvasDefinitionSchema>;
 
-/** 布局容器不属于业务节点；独立版本允许执行时移动、分组及调整视口。 */
+const legacyCanvasViewportSchema = z
+  .object({ x: z.number().finite(), y: z.number().finite(), zoom: z.number().min(0.1).max(4) })
+  .strict();
+
+/** 布局容器不属于业务节点；独立版本允许执行时移动与分组，不持久化视口。 */
 export const canvasLayoutSchema = z
   .object({
     revision: z.number().int().nonnegative(),
@@ -176,9 +180,8 @@ export const canvasLayoutSchema = z
           .strict(),
       )
       .max(200),
-    viewport: z
-      .object({ x: z.number().finite(), y: z.number().finite(), zoom: z.number().min(0.1).max(4) })
-      .strict(),
+    // 兼容已有布局文件及本地草稿备份；解析后丢弃视口，仅保留版本、位置与分组。
+    viewport: legacyCanvasViewportSchema.optional(),
   })
   .strict()
   .superRefine((layout, context) => {
@@ -191,7 +194,8 @@ export const canvasLayoutSchema = z
     for (const position of Object.values(layout.positions))
       if (position.groupId && !ids.has(position.groupId))
         context.addIssue({ code: "custom", message: "节点所属布局分组不存在。" });
-  });
+  })
+  .transform(({ revision, positions, groups }) => ({ revision, positions, groups }));
 export type CanvasLayout = z.infer<typeof canvasLayoutSchema>;
 
 /** 项目现有图片按稳定素材 ID 分页；只返回可用元数据，不搬运图片正文。 */

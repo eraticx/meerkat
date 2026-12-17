@@ -135,7 +135,7 @@ export function PersonalizationSettingsPage() {
                   value={content}
                   spellCheck={false}
                   aria-invalid={isTooLarge}
-                  className="min-h-80 flex-1 resize-none rounded-md border bg-background px-3 py-3 font-mono text-xs leading-5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+                  className="min-h-80 flex-1 resize-none rounded-xl border border-input bg-card px-3.5 py-3 font-mono text-xs leading-5 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
                   onChange={(event) => {
                     setContent(event.target.value);
                     setIsSaved(false);

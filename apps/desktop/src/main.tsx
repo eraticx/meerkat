@@ -5,6 +5,7 @@ import { HashRouter } from "react-router";
 import { App } from "@/app";
 import { DesktopBootstrap } from "@/components/desktop-bootstrap";
 import { LocaleProvider } from "@/components/locale-provider";
+import { ThemeProvider } from "@/components/theme-provider";
 import { promptForStartupUpdate } from "@/lib/app-update";
 import "@/styles.css";
 
@@ -16,13 +17,15 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <LocaleProvider>
-      <DesktopBootstrap>
-        <HashRouter>
-          <App />
-        </HashRouter>
-      </DesktopBootstrap>
-    </LocaleProvider>
+    <ThemeProvider>
+      <LocaleProvider>
+        <DesktopBootstrap>
+          <HashRouter>
+            <App />
+          </HashRouter>
+        </DesktopBootstrap>
+      </LocaleProvider>
+    </ThemeProvider>
   </StrictMode>,
 );
 
