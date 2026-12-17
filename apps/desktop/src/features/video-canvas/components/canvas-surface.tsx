@@ -327,6 +327,26 @@ export function CanvasSurface({
         ref={paneRef}
         data-space-panning={spacePanning ? "true" : undefined}
         proOptions={{ hideAttribution: true }}
+        onMouseDownCapture={(event) => {
+          // 空格抓手左键拖拽时 d3-zoom 不阻止 mousedown 默认行为；提前 preventDefault
+          // 避免 WebKit 触发原生选区/拖拽光标抖动，并释放可能位于滚动面板内的旧焦点。
+          if (
+            !spacePanning ||
+            event.button !== 0 ||
+            !(event.target instanceof Element) ||
+            !event.target.closest(".react-flow__pane")
+          ) {
+            return;
+          }
+          const ownerDocument = event.currentTarget.ownerDocument;
+          if (
+            ownerDocument.activeElement instanceof HTMLElement &&
+            ownerDocument.activeElement !== ownerDocument.body
+          ) {
+            ownerDocument.activeElement.blur();
+          }
+          event.preventDefault();
+        }}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}

@@ -29,11 +29,50 @@ const SPACE_RESERVED_SELECTOR = [
 
 const OPEN_OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 const ACTIVE_SELECTION_SELECTOR = ".react-flow__selection";
+const IS_MAC_WEBKIT =
+  typeof navigator !== "undefined" &&
+  navigator.userAgent.includes("Macintosh") &&
+  navigator.userAgent.includes("AppleWebKit") &&
+  !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(navigator.userAgent);
 
 function isSpaceReservedTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target instanceof HTMLElement && target.isContentEditable) return true;
   return Boolean(target.closest(SPACE_RESERVED_SELECTOR));
+}
+
+function hasVerticalScrollableAncestor(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  let current: Element | null = target;
+  while (current) {
+    if (current.scrollHeight > current.clientHeight + 1) {
+      const overflowY = window.getComputedStyle(current).overflowY;
+      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+        return true;
+      }
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+/**
+ * 拦截空格抓手的 keydown。
+ * macOS WebKit/WKWebView 在 keydown 被 preventDefault() 后会调用 NSCursor.setHiddenUntilMouseMoves(YES)，
+ * 长按连发时会与拖拽鼠标移动交替显隐导致光标闪烁；在焦点链路无可滚动祖先且非保留控件时，
+ * 仅阻止传播而不取消默认事件（Tauri WryWebViewParent 不会发出未处理按键提示音）。
+ */
+function consumeSpaceKeyDown(event: KeyboardEvent): void {
+  const shouldPreventDefault =
+    !IS_MAC_WEBKIT ||
+    isSpaceReservedTarget(event.target) ||
+    isSpaceReservedTarget(document.activeElement) ||
+    hasVerticalScrollableAncestor(event.target) ||
+    hasVerticalScrollableAncestor(document.activeElement);
+  if (shouldPreventDefault) {
+    event.preventDefault();
+  }
+  event.stopPropagation();
 }
 
 function hasOpenOverlay(): boolean {
@@ -121,8 +160,7 @@ export function useCanvasViewportInteraction<FlowNode extends Node>({
       if (!isSpaceKey(event) || event.altKey) return;
 
       if (spacePanningRef.current) {
-        event.preventDefault();
-        event.stopPropagation();
+        consumeSpaceKeyDown(event);
         return;
       }
 
@@ -139,8 +177,7 @@ export function useCanvasViewportInteraction<FlowNode extends Node>({
         return;
       }
 
-      event.preventDefault();
-      event.stopPropagation();
+      consumeSpaceKeyDown(event);
       setSpaceState(true);
     };
 

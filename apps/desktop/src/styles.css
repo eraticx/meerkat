@@ -363,6 +363,13 @@ html.resizing-chat-columns * {
   cursor: default;
 }
 
+.canvas-surface[data-space-panning="true"],
+.canvas-surface[data-space-panning="true"] .react-flow__pane,
+.canvas-surface .react-flow__pane.dragging {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .canvas-surface[data-space-panning="true"] .react-flow__pane {
   cursor: grab;
 }

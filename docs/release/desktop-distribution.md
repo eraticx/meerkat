@@ -35,15 +35,48 @@ pnpm version:set 0.1.5
 
 1. 确保产品代码已提交且工作区干净。仅更新产品版本时，使用 `pnpm version patch`（或 `minor`、`major`、指定版本）；若需同步所有 workspace 包，则使用 `pnpm version:set <版本>`。
 2. 执行 `pnpm install --frozen-lockfile` 和 `pnpm check`，确认将要发布的提交通过完整检查。
-3. 使用 `pnpm version` 时，它会按默认行为创建版本提交和 tag。使用 `pnpm version:set` 时，手动提交版本变更，并创建带更新说明的 annotated tag；工作流会把 tag 正文加入 Release notes。
+3. 使用 `pnpm version` 时，它会按默认行为创建版本提交和 tag。使用 `pnpm version:set` 时，手动提交版本变更，并创建带更新说明的 annotated tag；工作流会把完整 tag message（含第一段）加入 Release notes，说明内容按下方「Release notes 编写规范」编写。
 
-4. 推送版本提交与 tag，例如 `git push origin main v0.1.5`。Tag push 会触发多平台构建；成功后工作流自动创建 Draft Release，将 annotated tag 正文放在 GitHub 自动生成的提交说明之前，并附上安装提示及构建产物。轻量 tag 或没有正文的 annotated tag会提示使用 GitHub 自动生成的说明。检查 Draft 后点击 Publish。
+4. 推送版本提交与 tag，例如 `git push origin main v0.1.5`。Tag push 会触发多平台构建；成功后工作流自动创建 Draft Release，将 annotated tag 的完整 message 放在 GitHub 自动生成的提交说明之前，并附上安装提示及构建产物。轻量 tag 或没有 message 的 annotated tag 会提示使用 GitHub 自动生成的说明。检查 Draft 后点击 Publish。
+
+## Release notes 编写规范
+
+annotated tag 的 message 会成为 Draft Release 的说明正文：工作流取完整 tag message（含第一段），GitHub 自动生成的提交说明追加在后面。说明面向使用者，按以下骨架编写，空分组直接省略：
+
+```markdown
+> [!IMPORTANT]
+> 仅在有必须操作时出现：需要重装、重新登录或默认行为变化
+
+## 新增
+
+## 改进
+
+## 修复
+
+## 升级与下载
+
+- 是否需要迁移配置或数据。
+- 应用内更新：**设置 → 关于 → 检查更新**。
+- macOS（Apple Silicon）与 Windows（x64）安装包及 `SHA256SUMS.txt`。
+```
+
+写作规则：
+
+- 写用户能做什么或会注意到什么，不写实现；一条一事，动词开头，尽量控制在 40 字以内。
+- 涉及界面位置时写成可定位路径，例如 **设置 → 外观**。
+- 行为变化要写明是否需要用户重新操作。
+- 修复按用户看到的症状描述，不写根因；性能改动给出前后数字。
+- 术语与界面文案保持一致。
+- 不写类名、模块名、协议字段、依赖升级、重构与合并冲突处理。
+- 未签名安装包的隔离属性与 SmartScreen 提示由工作流自动添加，正文不要重复。
+
+发布前确认：分组完整且没有空标题；没有内部实现名词；必须操作已置顶；升级与下载信息齐全；tag message 第一段没有被省略。
 
 ## GitHub Actions 自动发版
 
 仓库通过 `.github/workflows/release.yml` 自动完成多平台原生构建与发版：
 
-- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）和 `windows-latest`（x64）两个原生 Runner 上并行构建安装包并统一重命名为 `Meerkat-<version>-darwin-arm64.dmg` 与 `Meerkat-<version>-win32-x64-setup.exe`，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。如 tag 是 annotated tag，Release notes 会包含 tag 正文及 GitHub 自动生成的提交说明；检查附件与说明后点击 Publish 即可公开。
+- **Tag 发版**：按上述流程推送与根目录 `package.json` 版本一致的 `v*` tag（如 `v0.1.2`）后，工作流先在 Ubuntu 上校验版本号一致性并执行 `pnpm check`，随后在 `macos-15`（Apple Silicon）和 `windows-latest`（x64）两个原生 Runner 上并行构建安装包并统一重命名为 `Meerkat-<version>-darwin-arm64.dmg` 与 `Meerkat-<version>-win32-x64-setup.exe`，最后汇总产物并生成 `SHA256SUMS.txt`，自动创建 **Draft GitHub Release**（tag 含 `-` 时自动标记为预发布）。如 tag 是 annotated tag，Release notes 会包含完整 tag message（含第一段）及 GitHub 自动生成的提交说明；检查附件与说明后点击 Publish 即可公开。
 - **手动试跑**：在 GitHub Actions 页面的 **Release Desktop** 工作流中点击 **Run workflow**（`workflow_dispatch`），会完整执行校验与双平台构建，并将安装包上传为 Workflow Artifacts 供下载验证，不会创建 GitHub Release。
 
 ## 软件更新检查

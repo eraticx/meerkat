@@ -209,7 +209,8 @@ jobs:
           tag_ref="refs/tags/${GITHUB_REF_NAME}"
           tag_notes=""
           if [[ "$(git cat-file -t "$tag_ref" 2>/dev/null || true)" == "tag" ]]; then
-            tag_notes="$(git for-each-ref --format='%(contents:body)' "$tag_ref")"
+            # 取完整 tag message；%(contents:body) 会把首行当作 subject 丢弃，导致第一段说明缺失。
+            tag_notes="$(git for-each-ref --format='%(contents)' "$tag_ref")"
           fi
 
           release_notes_path="$RUNNER_TEMP/meerkat-release-notes.md"
