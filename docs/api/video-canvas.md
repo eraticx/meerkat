@@ -21,7 +21,7 @@
 | `unavailableNodeIds` / `unavailableReferenceIds` | 来源无法读取时的明确不可用标记                                     |
 | `lockedNodeIds` / `lockedReferenceIds`           | 当前执行禁止编辑的业务内容和引用                                   |
 
-`imageGroups.model` 是主图生成时的 `CanvasModelSnapshot`，Desktop 用其中的渠道与模型名称显示主图左下角的来源。
+`imageGroups.model` 和 `videoGroups.model` 是主图或当前视频生成时的 `CanvasModelSnapshot`；为保持画布画面整洁且图片/视频节点一致，卡片画面上不叠加模型标签，来源模型在历史面板中查看。
 
 `imageGroups.results` 复用 `CanvasExecutionResult`，包含结果 ID、执行 ID、处理状态、时间、正文和 `asset / available` 读取投影。图片正文为素材引用 JSON；不返回图片字节。候选仍按 `createdAt, id` 稳定排序，不承诺提供商原始顺序。文件缺失或元数据不可用时，保留原结果记录并返回不可用投影，UI 仅将可用图片计入展开张数。
 

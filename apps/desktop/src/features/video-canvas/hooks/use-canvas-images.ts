@@ -2,6 +2,7 @@ import type { CanvasLayout } from "@meerkat/protocol";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CanvasDocument } from "./use-canvas-document";
 import {
+  CANVAS_IMAGE_CARD_SIZE,
   CANVAS_VIDEO_CARD_SIZE,
   canvasImageLayout,
   canvasVideoCardSize,
@@ -78,7 +79,7 @@ export function useCanvasImages(document: CanvasDocument) {
         (node) => node.nodeId === nodeId && node.nodeType === "video",
       )
         ? CANVAS_VIDEO_CARD_SIZE
-        : { width: 256, height: 256 };
+        : CANVAS_IMAGE_CARD_SIZE;
     },
     [document.draft.nodes, layouts, videoSizes],
   );
@@ -90,7 +91,8 @@ export function useCanvasImages(document: CanvasDocument) {
       let x = 80;
       for (const node of document.draft.nodes) {
         if (node.nodeId === nodeId) break;
-        if (node.nodeType === "image") x += (layouts[node.nodeId]?.width ?? 256) + 44;
+        if (node.nodeType === "image")
+          x += (layouts[node.nodeId]?.width ?? CANVAS_IMAGE_CARD_SIZE.width) + 44;
         else if (node.nodeType === "video")
           x += (videoSizes[node.nodeId]?.width ?? CANVAS_VIDEO_CARD_SIZE.width) + 44;
       }

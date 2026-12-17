@@ -7,6 +7,7 @@ import {
   type Dispatch,
   type ReactNode,
   type Ref,
+  type RefObject,
   type SetStateAction,
 } from "react";
 import {
@@ -17,6 +18,7 @@ import {
   Position,
   ReactFlow,
   SelectionMode,
+  useStoreApi,
   useViewport,
   type Edge,
   type KeyCode,
@@ -55,6 +57,32 @@ const ZOOM_ACTIVATION_KEYS: KeyCode = ["Meta", "Control"];
 export interface CanvasSurfaceHandle {
   /** 返回当前可见画布中心的绝对坐标；画布容器尚未就绪时返回 null。 */
   getViewportCenter: () => { readonly x: number; readonly y: number } | null;
+}
+
+/**
+ * 将视口缩放同步为画布容器 CSS 变量（仅 zoom > 1 时启用反向补偿），
+ * 避免节点上方文字随画布放大持续变大，且缩放/平移期间不触发节点 React 重渲染。
+ */
+function CanvasZoomStyleSync({ paneRef }: { readonly paneRef: RefObject<HTMLDivElement | null> }) {
+  const store = useStoreApi();
+  useEffect(() => {
+    const sync = (zoom: number) => {
+      const element = paneRef.current;
+      if (!element) return;
+      const factor = Math.max(1, zoom);
+      element.style.setProperty("--canvas-label-scale", String(1 / factor));
+      element.style.setProperty("--canvas-label-width-factor", String(factor));
+    };
+    let previousZoom = store.getState().transform[2];
+    sync(previousZoom);
+    return store.subscribe((state) => {
+      const zoom = state.transform[2];
+      if (zoom === previousZoom) return;
+      previousZoom = zoom;
+      sync(zoom);
+    });
+  }, [paneRef, store]);
+  return null;
 }
 
 /** 编辑区保持固定屏幕宽度，锚定主图或视频节点底部。 */
@@ -353,6 +381,7 @@ export function CanvasSurface({
         onlyRenderVisibleElements
         className="canvas-surface [--xy-background-color:var(--surface-subtle)] [--xy-controls-button-background-color:var(--card)] [--xy-controls-button-background-color-hover:var(--accent)] [--xy-controls-button-color:var(--foreground)] [--xy-controls-button-border-color:var(--border)] [--xy-edge-stroke-default:var(--muted-foreground)] [--xy-edge-stroke-selected-default:var(--brand)]"
       >
+        <CanvasZoomStyleSync paneRef={paneRef} />
         <Background gap={24} color="var(--border)" />
         <Controls
           showInteractive={false}

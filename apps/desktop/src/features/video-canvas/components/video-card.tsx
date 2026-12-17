@@ -1,9 +1,10 @@
 import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
 import type { VideoAsset } from "@meerkat/protocol";
-import { LockKeyhole, SquarePlay } from "lucide-react";
+import { SquarePlay } from "lucide-react";
 import { useEffect } from "react";
 
 import type { CanvasImageDimensions } from "../state/image-layout";
+import { CanvasNodeHeader } from "./node-header";
 import { CanvasVideoPlayer } from "./video-player";
 
 export type CanvasVideoFlowNode = Node<
@@ -33,15 +34,12 @@ export function CanvasVideoCard({ id, data, selected }: NodeProps<CanvasVideoFlo
       style={data.size}
     >
       <Handle type="target" position={Position.Left} isConnectable={!data.locked} />
-      <div className="absolute -top-7 left-0 flex h-5 w-full items-center gap-1.5 text-xs text-muted-foreground">
-        <SquarePlay className="size-3 shrink-0" />
-        <span className="min-w-0 flex-1 truncate" title={data.title}>
-          {data.title}
-        </span>
-        {data.locked ? (
-          <LockKeyhole className="size-3 shrink-0" aria-label="节点被执行锁定" />
-        ) : null}
-      </div>
+      <CanvasNodeHeader
+        width={data.size.width}
+        icon={<SquarePlay className="size-3 shrink-0" />}
+        title={data.title}
+        locked={data.locked}
+      />
       {data.video ? (
         <CanvasVideoPlayer
           key={data.video.id}
@@ -56,15 +54,28 @@ export function CanvasVideoCard({ id, data, selected }: NodeProps<CanvasVideoFlo
           }}
         />
       ) : (
-        <div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground">
-          <SquarePlay className="size-5" aria-hidden="true" />
-          {data.unavailable ? "当前视频不可用" : "暂无视频"}
+        <div className="flex flex-1 items-center justify-center">
+          <div
+            className="flex items-center gap-2 text-xs text-muted-foreground"
+            style={{ transform: "scale(var(--canvas-label-scale, 1))" }}
+          >
+            <SquarePlay className="size-5 shrink-0" aria-hidden="true" />
+            <span>{data.unavailable ? "当前视频不可用" : "暂无视频"}</span>
+          </div>
         </div>
       )}
       {data.status ? (
-        <p className="pointer-events-none absolute right-2 bottom-2 left-2 w-fit max-w-[calc(100%-1rem)] truncate rounded bg-card/90 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-          {data.status}
-        </p>
+        <div
+          className="pointer-events-none absolute bottom-0 left-0 origin-bottom-left p-2"
+          style={{
+            maxWidth: "calc(100% * var(--canvas-label-width-factor, 1))",
+            transform: "scale(var(--canvas-label-scale, 1))",
+          }}
+        >
+          <p className="w-fit max-w-full truncate rounded bg-card/90 px-1.5 py-0.5 text-[11px] text-muted-foreground shadow-xs">
+            {data.status}
+          </p>
+        </div>
       ) : null}
     </div>
   );

@@ -33,7 +33,7 @@ import { CanvasNodePanel } from "./node-panel";
 import { CanvasProjectAssets } from "./project-assets";
 import { CanvasProjectSidebar, type CanvasProjectSection } from "./project-sidebar";
 import { CanvasVideoComposer } from "./video-composer";
-import { CANVAS_VIDEO_CARD_SIZE } from "../state/image-layout";
+import { CANVAS_IMAGE_CARD_SIZE, CANVAS_VIDEO_CARD_SIZE } from "../state/image-layout";
 
 /** 视频项目画布。生成由用户显式提交，React Flow 仅保存交互投影。 */
 export function VideoCanvas({
@@ -106,7 +106,7 @@ export function VideoCanvas({
    * @param point 右键菜单指定的新节点左上角画布坐标，传入时保持当前视口。
    */
   const create = (type: "image" | "video", point?: { readonly x: number; readonly y: number }) => {
-    const size = type === "video" ? CANVAS_VIDEO_CARD_SIZE : { width: 256, height: 256 };
+    const size = type === "video" ? CANVAS_VIDEO_CARD_SIZE : CANVAS_IMAGE_CARD_SIZE;
     const center = point ? null : surfaceRef.current?.getViewportCenter();
     const origin =
       point ?? (center ? { x: center.x - size.width / 2, y: center.y - size.height / 2 } : null);

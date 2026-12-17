@@ -1,7 +1,7 @@
 import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
 import { canvasImageUrl } from "@meerkat/local-client";
 import type { CanvasExecutionResult, VideoAsset } from "@meerkat/protocol";
-import { Check, Download, Expand, ImageIcon, Images, LockKeyhole, Minimize2 } from "lucide-react";
+import { Check, Download, Expand, ImageIcon, Images, Minimize2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import type {
   CanvasImageLayout,
   CanvasImageTileLayout,
 } from "../state/image-layout";
+import { CanvasNodeHeader } from "./node-header";
 
 /** 图片组的只读画布投影；候选不是独立业务节点，所有内容修改交给 document。 */
 export type CanvasImageFlowNode = Node<
@@ -43,8 +44,6 @@ function CanvasImageTile({
 }) {
   const [failed, setFailed] = useState(false);
   const asset = tile.asset;
-  const model = asset ? data.layout.model : null;
-  const modelLabel = model ? `${model.providerName} / ${model.modelName}` : null;
   return (
     <div
       className="absolute top-0"
@@ -74,92 +73,103 @@ function CanvasImageTile({
         ) : (
           <ImageIcon
             className="size-6 text-muted-foreground/50"
+            style={{ transform: "scale(var(--canvas-label-scale, 1))" }}
             aria-label={data.unavailable || failed ? "当前图片不可用" : "空图片节点"}
           />
         )}
-        {primary && (modelLabel || data.imageStatus || data.promptStatus) ? (
-          <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex flex-col items-start gap-1 text-[10px] text-muted-foreground">
-            {modelLabel ? (
-              <span
-                className="pointer-events-auto max-w-full truncate rounded bg-card/90 px-1.5 py-0.5"
-                title={modelLabel}
-              >
-                {modelLabel}
-              </span>
-            ) : null}
-            {data.imageStatus ? (
-              <span className="rounded bg-card/90 px-1.5 py-0.5">图片生成：{data.imageStatus}</span>
-            ) : null}
-            {data.promptStatus ? (
-              <span className="rounded bg-card/90 px-1.5 py-0.5">
-                提示词优化：{data.promptStatus}
-              </span>
-            ) : null}
+        {primary && (data.imageStatus || data.promptStatus) ? (
+          <div
+            className="pointer-events-none absolute bottom-0 left-0 origin-bottom-left p-2"
+            style={{
+              maxWidth: "calc(100% * var(--canvas-label-width-factor, 1))",
+              transform: "scale(var(--canvas-label-scale, 1))",
+            }}
+          >
+            <div className="flex flex-col items-start gap-1 text-[11px] text-muted-foreground">
+              {data.imageStatus ? (
+                <span className="max-w-full truncate rounded bg-card/90 px-1.5 py-0.5 shadow-xs">
+                  图片生成：{data.imageStatus}
+                </span>
+              ) : null}
+              {data.promptStatus ? (
+                <span className="max-w-full truncate rounded bg-card/90 px-1.5 py-0.5 shadow-xs">
+                  提示词优化：{data.promptStatus}
+                </span>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </div>
       <div
-        className={`nodrag nopan flex flex-wrap items-center justify-end gap-1 ${tile.toolsBelow ? "mt-2" : "absolute top-2 right-2 left-2"}`}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => event.stopPropagation()}
-        onDoubleClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
+        className="nodrag nopan pointer-events-none absolute top-0 right-0 origin-top-right p-2"
+        style={{
+          width: "calc(100% * var(--canvas-label-width-factor, 1))",
+          transform: "scale(var(--canvas-label-scale, 1))",
+        }}
       >
-        {asset && !failed ? (
-          <>
+        <div
+          className="pointer-events-auto ml-auto flex w-fit max-w-full flex-wrap items-center justify-end gap-1"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          {asset && !failed ? (
+            <>
+              <Button
+                size="icon-sm"
+                variant="secondary"
+                className="opacity-0 transition-opacity group-hover/image:opacity-100 group-focus-within/image:opacity-100"
+                aria-label={`预览 ${data.title}`}
+                title="预览图片"
+                onClick={() => data.onPreview(asset)}
+              >
+                <Expand />
+              </Button>
+              <a
+                className="inline-flex size-7 items-center justify-center rounded-md bg-secondary text-secondary-foreground opacity-0 shadow-sm transition-opacity outline-none group-hover/image:opacity-100 group-focus-within/image:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+                href={canvasImageUrl(data.projectId, asset.id, true)}
+                download={asset.fileName}
+                aria-label={`下载 ${data.title}`}
+                title="下载图片"
+              >
+                <Download className="size-3.5" />
+              </a>
+            </>
+          ) : null}
+          {primary && data.layout.expanded ? (
+            <span className="inline-flex h-7 items-center gap-1 rounded-md bg-secondary px-2 text-[11px] text-secondary-foreground">
+              <Check className="size-3" />
+              主图
+            </span>
+          ) : null}
+          {primary && data.layout.canExpand ? (
             <Button
-              size="icon-sm"
+              size="sm"
               variant="secondary"
-              className="opacity-0 transition-opacity group-hover/image:opacity-100 group-focus-within/image:opacity-100"
-              aria-label={`预览 ${data.title}`}
-              title="预览图片"
-              onClick={() => data.onPreview(asset)}
+              className="h-7 gap-1 px-2 text-[11px]"
+              aria-expanded={data.layout.expanded}
+              aria-label={data.layout.expanded ? "收起图片组" : `展开 ${data.layout.count} 张图片`}
+              onClick={data.onToggle}
             >
-              <Expand />
+              {data.layout.expanded ? <Minimize2 /> : <Images />}
+              {data.layout.expanded ? "收起" : `${data.layout.count} 张`}
             </Button>
-            <a
-              className="inline-flex size-7 items-center justify-center rounded-md bg-secondary text-secondary-foreground opacity-0 shadow-sm transition-opacity outline-none group-hover/image:opacity-100 group-focus-within/image:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
-              href={canvasImageUrl(data.projectId, asset.id, true)}
-              download={asset.fileName}
-              aria-label={`下载 ${data.title}`}
-              title="下载图片"
+          ) : null}
+          {!primary && tile.result && asset && !failed ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 px-2 text-[11px]"
+              disabled={data.selectDisabled}
+              onClick={() => {
+                if (tile.result) data.onSelect(tile.result);
+              }}
             >
-              <Download className="size-3.5" />
-            </a>
-          </>
-        ) : null}
-        {primary && data.layout.expanded ? (
-          <span className="inline-flex h-7 items-center gap-1 rounded-md bg-secondary px-2 text-[11px] text-secondary-foreground">
-            <Check className="size-3" />
-            主图
-          </span>
-        ) : null}
-        {primary && data.layout.canExpand ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="h-7 gap-1 px-2 text-[11px]"
-            aria-expanded={data.layout.expanded}
-            aria-label={data.layout.expanded ? "收起图片组" : `展开 ${data.layout.count} 张图片`}
-            onClick={data.onToggle}
-          >
-            {data.layout.expanded ? <Minimize2 /> : <Images />}
-            {data.layout.expanded ? "收起" : `${data.layout.count} 张`}
-          </Button>
-        ) : null}
-        {!primary && tile.result && asset && !failed ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="h-7 px-2 text-[11px]"
-            disabled={data.selectDisabled}
-            onClick={() => {
-              if (tile.result) data.onSelect(tile.result);
-            }}
-          >
-            设为主图
-          </Button>
-        ) : null}
+              设为主图
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -191,23 +201,19 @@ export function CanvasImageCard({ id, data, selected }: NodeProps<CanvasImageFlo
         isConnectable={!data.locked}
         style={{ top: primary.size.height / 2 }}
       />
-      <div
-        className="absolute -top-7 left-0 flex h-5 items-center gap-1.5 text-xs text-muted-foreground"
-        style={{ width: primary.width }}
-      >
-        <ImageIcon className="size-3 shrink-0" />
-        <span className="min-w-0 flex-1 truncate" title={data.title}>
-          {data.title}
-        </span>
-        {primary.dimensions ? (
-          <span className="shrink-0 text-[10px] tabular-nums">
-            {primary.dimensions.width} × {primary.dimensions.height}
-          </span>
-        ) : null}
-        {data.locked ? (
-          <LockKeyhole className="size-3 shrink-0" aria-label="节点被执行锁定" />
-        ) : null}
-      </div>
+      <CanvasNodeHeader
+        width={primary.width}
+        icon={<ImageIcon className="size-3 shrink-0" />}
+        title={data.title}
+        meta={
+          primary.dimensions ? (
+            <span className="shrink-0 text-[10px] tabular-nums">
+              {primary.dimensions.width} × {primary.dimensions.height}
+            </span>
+          ) : null
+        }
+        locked={data.locked}
+      />
       {layout.stackOffset
         ? [8, 16]
             .filter((offset) => offset <= layout.stackOffset)
@@ -245,11 +251,21 @@ export function CanvasImageCard({ id, data, selected }: NodeProps<CanvasImageFlo
   );
 }
 
-/** 分组只显示布局容器，不提供模型或内容操作。 */
+/** 分组只显示布局容器，不提供模型或内容操作；标题在画布放大时保持恒定屏幕字号。 */
 export function CanvasGroupCard({ data }: NodeProps<Node<{ label: string }, "canvas-group">>) {
   return (
-    <div className="h-full w-full rounded-xl border border-dashed border-primary/30 bg-primary/5 p-3 text-xs text-muted-foreground">
-      {data.label}
+    <div className="relative h-full w-full rounded-xl border border-dashed border-primary/30 bg-primary/5">
+      <div
+        className="pointer-events-none absolute top-0 left-0 origin-top-left p-3 text-xs text-muted-foreground"
+        style={{
+          maxWidth: "calc(100% * var(--canvas-label-width-factor, 1))",
+          transform: "scale(var(--canvas-label-scale, 1))",
+        }}
+      >
+        <span className="block truncate" title={data.label}>
+          {data.label}
+        </span>
+      </div>
     </div>
   );
 }
