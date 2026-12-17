@@ -375,6 +375,7 @@ export function VideoCanvas({
                   selectedEdges={selectedEdges}
                   focusRequest={focusRequest}
                   surfaceRef={surfaceRef}
+                  active={section === "canvas"}
                   editor={
                     mediaNode && mediaNode.nodeId === editorNodeId
                       ? {

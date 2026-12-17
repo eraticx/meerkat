@@ -260,7 +260,7 @@ export function CanvasPromptEditor({
           aria-haspopup="listbox"
           contentEditable={!disabled}
           tabIndex={disabled ? -1 : 0}
-          className="peer max-h-36 min-h-16 overflow-y-auto px-3 py-2 text-sm leading-6 wrap-anywhere whitespace-pre-wrap outline-none aria-readonly:opacity-60"
+          className="nokey peer max-h-36 min-h-16 overflow-y-auto px-3 py-2 text-sm leading-6 wrap-anywhere whitespace-pre-wrap outline-none aria-readonly:opacity-60"
           onCompositionStart={() => {
             composing.current = true;
             setMentionMenu(null);

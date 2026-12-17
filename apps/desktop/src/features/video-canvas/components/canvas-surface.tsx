@@ -13,26 +13,32 @@ import {
   Background,
   Controls,
   NodeToolbar,
+  PanOnScrollMode,
   Position,
   ReactFlow,
   SelectionMode,
   useViewport,
   type Edge,
-  type Node,
+  type KeyCode,
   type NodeChange,
   type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { canvasImageUrl } from "@meerkat/local-client";
 import type { CanvasDocument } from "../hooks/use-canvas-document";
 import type { CanvasImages } from "../hooks/use-canvas-images";
+import { useCanvasViewportInteraction } from "../hooks/use-canvas-viewport-interaction";
 import { CANVAS_VIDEO_CARD_SIZE } from "../state/image-layout";
 import { CanvasContextMenu } from "./canvas-context-menu";
-import { CanvasGroupCard, CanvasImageCard, type CanvasImageFlowNode } from "./image-card";
-import { canvasExecutionDisplayStatus, canvasStatusLabels } from "./execution-status";
-import { CanvasVideoCard, type CanvasVideoFlowNode } from "./video-card";
-
-type FlowNode = CanvasImageFlowNode | CanvasVideoFlowNode | Node<{ label: string }, "canvas-group">;
+import {
+  applyCanvasLayoutMovements,
+  hasCanvasLayoutMovements,
+  projectCanvasFlowEdges,
+  projectCanvasFlowNodes,
+  type CanvasFlowNode,
+  type CanvasNodeMeasuredMap,
+} from "./canvas-flow-projection";
+import { CanvasGroupCard, CanvasImageCard } from "./image-card";
+import { CanvasVideoCard } from "./video-card";
 const nodeTypes = {
   "canvas-image": CanvasImageCard,
   "canvas-video": CanvasVideoCard,
@@ -40,6 +46,10 @@ const nodeTypes = {
 };
 const DEFAULT_VIEWPORT = { x: 0, y: 0, zoom: 1 } as const;
 const FIT_VIEW_OPTIONS = { padding: 0.2, maxZoom: 1 } as const;
+/** 默认仅鼠标中键拖动平移；按住空格时临时切为左键抓手。 */
+const PAN_DEFAULT_BUTTONS = [1];
+const MULTI_SELECTION_KEYS: KeyCode = ["Shift", "Meta", "Control"];
+const ZOOM_ACTIVATION_KEYS: KeyCode = ["Meta", "Control"];
 
 /** 画布视图暴露的只读命令接口；视口仅在前端维护，不参与布局持久化。 */
 export interface CanvasSurfaceHandle {
@@ -85,6 +95,7 @@ export function CanvasSurface({
   focusRequest,
   editor,
   surfaceRef,
+  active = true,
   onSelection,
   onEdgeSelection,
   onOpenEditor,
@@ -103,6 +114,8 @@ export function CanvasSurface({
   readonly editor: { readonly nodeId: string; readonly content: ReactNode } | null;
   /** 供父级按需读取当前实时视口，不触发 React 重渲染。 */
   readonly surfaceRef?: Ref<CanvasSurfaceHandle>;
+  /** 画布是否处于当前可见标签页，用于隔离全局快捷键与空格抓手。 */
+  readonly active?: boolean;
   readonly onSelection: Dispatch<SetStateAction<string[]>>;
   readonly onEdgeSelection: Dispatch<SetStateAction<string[]>>;
   /** 点击或键盘激活节点时打开其编辑区。 */
@@ -116,7 +129,7 @@ export function CanvasSurface({
   ) => void;
 }) {
   const paneRef = useRef<HTMLDivElement | null>(null);
-  const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
+  const flow = useRef<ReactFlowInstance<CanvasFlowNode> | null>(null);
   const menuPoint = useRef<{ x: number; y: number } | null>(null);
   // 仅在首次挂载且画布已有节点或分组时自动居中适配，空画布后续新建节点不触发 fitView。
   const [shouldFitInitialView] = useState(
@@ -140,10 +153,13 @@ export function CanvasSurface({
     [],
   );
   // 保留 React Flow 测量结果和拖拽态，避免受控 nodes 重建时清空 handleBounds 导致连线消失。
-  const [measuredById, setMeasuredById] = useState<
-    Record<string, { readonly width: number; readonly height: number }>
-  >({});
+  const [measuredById, setMeasuredById] = useState<CanvasNodeMeasuredMap>({});
   const [draggingIds, setDraggingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const { spacePanning } = useCanvasViewportInteraction({
+    active,
+    draggingNode: draggingIds.size > 0,
+    flowRef: flow,
+  });
   useEffect(() => {
     const validIds = new Set<string>([
       ...(document.layout?.groups.map((group) => group.id) ?? []),
@@ -181,170 +197,36 @@ export function CanvasSurface({
       },
     );
   }, [focusRequest]);
-  // 保存坐标统一为绝对坐标，只有画布库投影使用相对于 parentId 的位置。
-  const nodes: FlowNode[] = useMemo(() => {
-    const layout = document.layout;
-    const groups: FlowNode[] = (layout?.groups ?? []).map((group) => {
-      const members = Object.entries(layout?.positions ?? {}).filter(
-        ([, point]) => point.groupId === group.id,
-      );
-      const measured = measuredById[group.id];
-      const dragging = draggingIds.has(group.id);
-      return {
-        id: group.id,
-        type: "canvas-group",
-        data: { label: group.title },
-        position: { x: group.x, y: group.y },
-        ...(measured ? { measured } : {}),
-        ...(dragging ? { dragging: true } : {}),
-        style: {
-          width: Math.max(
-            group.width,
-            ...members.map(([id, point]) => point.x - group.x + images.size(id).width + 24),
-          ),
-          height: Math.max(
-            group.height,
-            ...members.map(([id, point]) => point.y - group.y + images.size(id).height + 24),
-          ),
-        },
-        selected: selected.includes(group.id),
-      };
-    });
-    const flowMedia = document.draft.nodes.flatMap<FlowNode>((item) => {
-      if (item.nodeType !== "image" && item.nodeType !== "video") return [];
-      const point = images.position(item.nodeId);
-      const parent = layout?.groups.find((group) => group.id === point.groupId);
-      const measured = measuredById[item.nodeId];
-      const dragging = draggingIds.has(item.nodeId);
-      const locked = document.workflow?.lockedNodeIds.includes(item.nodeId) ?? false;
-      const unavailable = document.workflow?.unavailableNodeIds.includes(item.nodeId) ?? false;
-      const common = {
-        id: item.nodeId,
-        ...(measured ? { measured } : {}),
-        ...(dragging ? { dragging: true } : {}),
-        position: { x: point.x - (parent?.x ?? 0), y: point.y - (parent?.y ?? 0) },
-        ...(parent ? { parentId: parent.id } : {}),
-        selected: selected.includes(item.nodeId),
-      };
-      if (item.nodeType === "video") {
-        const record = document.workflow?.latestExecutions.find(
-          (execution) => execution.nodeId === item.nodeId && execution.action === "generate-video",
-        );
-        const saved = document.workflow?.definition.nodes.find(
-          (node) => node.nodeId === item.nodeId,
-        );
-        const sameSource =
-          saved?.nodeType === "video" &&
-          saved.selectedResultId === item.selectedResultId &&
-          saved.config.content?.assetId === item.config.content?.assetId;
-        const videoSize = images.videoSizes[item.nodeId] ?? CANVAS_VIDEO_CARD_SIZE;
-        return [
-          {
-            ...common,
-            width: videoSize.width,
-            height: videoSize.height,
-            style: { width: videoSize.width, height: videoSize.height },
-            type: "canvas-video",
-            data: {
-              projectId,
-              title: item.config.title,
-              video: (sameSource ? document.workflow?.currentVideos[item.nodeId] : null) ?? null,
-              size: videoSize,
-              status:
-                record && record.status !== "completed"
-                  ? canvasExecutionDisplayStatus(record)
-                  : null,
-              locked,
-              unavailable,
-              onMeasure: images.measure,
-            },
-          },
-        ];
-      }
-      const display = images.layouts[item.nodeId];
-      if (!display) return [];
-      const imageExecution = document.workflow?.latestExecutions.find(
-        (record) => record.nodeId === item.nodeId && record.action === "generate-image",
-      );
-      const promptStatus = document.workflow?.latestExecutions.find(
-        (record) => record.nodeId === item.nodeId && record.action === "optimize-prompt",
-      );
-      return [
-        {
-          ...common,
-          type: "canvas-image",
-          width: display.width,
-          height: display.height,
-          style: { width: display.width, height: display.height },
-          data: {
-            projectId,
-            title: item.config.title,
-            layout: display,
-            imageStatus:
-              imageExecution && imageExecution.status !== "completed"
-                ? canvasStatusLabels[imageExecution.status]
-                : null,
-            promptStatus: promptStatus ? canvasStatusLabels[promptStatus.status] : null,
-            locked,
-            selectDisabled: document.conflict || document.saving || locked,
-            unavailable,
-            onPreview: (asset) => onPreview(canvasImageUrl(projectId, asset.id), item.config.title),
-            onSelect: (result) => {
-              void document.selectMedia(item.nodeId, result).catch(document.report);
-            },
-            onToggle: () => images.toggle(item.nodeId),
-            onMeasure: images.measure,
-          },
-        },
-      ];
-    });
-    return [...groups, ...flowMedia];
-  }, [
-    document.draft,
-    document.layout,
-    document.workflow,
-    document.saving,
-    document.conflict,
-    document.selectMedia,
-    document.report,
-    projectId,
-    selected,
-    images.layouts,
-    images.videoSizes,
-    images.position,
-    images.size,
-    images.toggle,
-    images.measure,
-    onPreview,
-    measuredById,
-    draggingIds,
-  ]);
+  const nodes: CanvasFlowNode[] = useMemo(
+    () =>
+      projectCanvasFlowNodes({
+        projectId,
+        document,
+        images,
+        selected,
+        measuredById,
+        draggingIds,
+        onPreview,
+      }),
+    [projectId, document, images, selected, measuredById, draggingIds, onPreview],
+  );
   const edges: Edge[] = useMemo(
     () =>
-      document.draft.references.flatMap((reference) =>
-        reference.source.kind === "node-output"
-          ? [
-              {
-                id: reference.id,
-                source: reference.source.nodeId,
-                target: reference.targetNodeId,
-                selected: selectedEdges.includes(reference.id),
-                animated: document.workflow?.lockedReferenceIds.includes(reference.id) ?? false,
-                style: { stroke: "var(--muted-foreground)" },
-              },
-            ]
-          : [],
-      ),
+      projectCanvasFlowEdges({
+        references: document.draft.references,
+        selectedEdges,
+        lockedReferenceIds: document.workflow?.lockedReferenceIds,
+      }),
     [document.draft.references, selectedEdges, document.workflow?.lockedReferenceIds],
   );
-  const moveNodes = (changes: NodeChange<FlowNode>[]) => {
+  const moveNodes = (changes: NodeChange<CanvasFlowNode>[]) => {
     const dimensionChanges = changes.filter(
-      (change): change is Extract<NodeChange<FlowNode>, { type: "dimensions" }> =>
+      (change): change is Extract<NodeChange<CanvasFlowNode>, { type: "dimensions" }> =>
         change.type === "dimensions" && change.dimensions !== undefined,
     );
     if (dimensionChanges.length) {
       setMeasuredById((old) => {
-        let next: typeof old | null = null;
+        let next: Record<string, { readonly width: number; readonly height: number }> | null = null;
         for (const change of dimensionChanges) {
           const measured = change.dimensions;
           if (!measured) continue;
@@ -372,11 +254,11 @@ export function CanvasSurface({
       setDraggingIds((old) => {
         let next: Set<string> | null = null;
         for (const change of dragChanges) {
-          const active = old.has(change.id);
-          if (change.dragging && !active) {
+          const activeDrag = old.has(change.id);
+          if (change.dragging && !activeDrag) {
             next ??= new Set(old);
             next.add(change.id);
-          } else if (!change.dragging && active) {
+          } else if (!change.dragging && activeDrag) {
             next ??= new Set(old);
             next.delete(change.id);
           }
@@ -385,45 +267,8 @@ export function CanvasSurface({
       });
     }
     if (!movements.length || !document.layout) return;
-    const currentLayout = document.layout;
-    const moved = movements.some((change) => {
-      if (!change.position) return false;
-      const group = currentLayout.groups.find((item) => item.id === change.id);
-      if (group) return group.x !== change.position.x || group.y !== change.position.y;
-      const previous = currentLayout.positions[change.id] ?? images.position(change.id);
-      const parent = currentLayout.groups.find((item) => item.id === previous.groupId);
-      const nextX = change.position.x + (parent?.x ?? 0);
-      const nextY = change.position.y + (parent?.y ?? 0);
-      return previous.x !== nextX || previous.y !== nextY;
-    });
-    if (!moved) return;
-    document.changeLayout((layout) => {
-      const next = structuredClone(layout);
-      for (const change of movements) {
-        if (!change.position) continue;
-        const group = next.groups.find((item) => item.id === change.id);
-        if (group) {
-          const dx = change.position.x - group.x;
-          const dy = change.position.y - group.y;
-          for (const point of Object.values(next.positions))
-            if (point.groupId === group.id) {
-              point.x += dx;
-              point.y += dy;
-            }
-          group.x = change.position.x;
-          group.y = change.position.y;
-        } else {
-          const previous = next.positions[change.id];
-          const parent = next.groups.find((item) => item.id === previous?.groupId);
-          next.positions[change.id] = {
-            x: change.position.x + (parent?.x ?? 0),
-            y: change.position.y + (parent?.y ?? 0),
-            ...(parent ? { groupId: parent.id } : {}),
-          };
-        }
-      }
-      return next;
-    });
+    if (!hasCanvasLayoutMovements(document.layout, movements, images.position)) return;
+    document.changeLayout((layout) => applyCanvasLayoutMovements(layout, movements));
   };
 
   const editorLayout = editor ? images.layouts[editor.nodeId] : undefined;
@@ -432,9 +277,11 @@ export function CanvasSurface({
     <CanvasContextMenu
       disabled={!document.workflow}
       shouldOpen={(event) => {
-        // 仅画布空白处打开；节点、连线、选区和控件上的右键不弹出菜单。
+        // 仅画布空白处打开；节点、连线、选区、控件及空格抓手状态下不弹出菜单。
         const target = event.target as Element;
-        if (!flow.current || !target.classList.contains("react-flow__pane")) return false;
+        if (spacePanning || !flow.current || !target.classList.contains("react-flow__pane")) {
+          return false;
+        }
         menuPoint.current = flow.current.screenToFlowPosition({
           x: event.clientX,
           y: event.clientY,
@@ -448,8 +295,9 @@ export function CanvasSurface({
         if (menuPoint.current) onCreateAt("video", menuPoint.current);
       }}
     >
-      <ReactFlow<FlowNode>
+      <ReactFlow<CanvasFlowNode>
         ref={paneRef}
+        data-space-panning={spacePanning ? "true" : undefined}
         proOptions={{ hideAttribution: true }}
         nodes={nodes}
         edges={edges}
@@ -459,9 +307,10 @@ export function CanvasSurface({
           if (node.type === "canvas-image" || node.type === "canvas-video") onOpenEditor(node.id);
         }}
         onKeyDown={(event) => {
+          // 空格键用于临时抓手平移画布，仅保留 Enter 键盘激活已聚焦节点的编辑区。
           const target = event.target;
           if (
-            (event.key === "Enter" || event.key === " ") &&
+            event.key === "Enter" &&
             target instanceof HTMLElement &&
             (target.classList.contains("react-flow__node-canvas-image") ||
               target.classList.contains("react-flow__node-canvas-video")) &&
@@ -489,11 +338,20 @@ export function CanvasSurface({
         fitViewOptions={FIT_VIEW_OPTIONS}
         minZoom={0.1}
         maxZoom={4}
+        panOnScroll
+        panOnScrollMode={PanOnScrollMode.Free}
+        panOnScrollSpeed={1}
+        zoomOnScroll={false}
+        zoomOnPinch
+        zoomActivationKeyCode={active ? ZOOM_ACTIVATION_KEYS : null}
+        panActivationKeyCode={null}
+        panOnDrag={spacePanning ? true : PAN_DEFAULT_BUTTONS}
+        selectionOnDrag={!spacePanning}
         selectionMode={SelectionMode.Partial}
-        multiSelectionKeyCode={["Shift", "Meta", "Control"]}
+        multiSelectionKeyCode={MULTI_SELECTION_KEYS}
         deleteKeyCode={null}
         onlyRenderVisibleElements
-        className="[--xy-background-color:var(--surface-subtle)] [--xy-controls-button-background-color:var(--card)] [--xy-controls-button-background-color-hover:var(--accent)] [--xy-controls-button-color:var(--foreground)] [--xy-controls-button-border-color:var(--border)] [--xy-edge-stroke-default:var(--muted-foreground)] [--xy-edge-stroke-selected-default:var(--brand)]"
+        className="canvas-surface [--xy-background-color:var(--surface-subtle)] [--xy-controls-button-background-color:var(--card)] [--xy-controls-button-background-color-hover:var(--accent)] [--xy-controls-button-color:var(--foreground)] [--xy-controls-button-border-color:var(--border)] [--xy-edge-stroke-default:var(--muted-foreground)] [--xy-edge-stroke-selected-default:var(--brand)]"
       >
         <Background gap={24} color="var(--border)" />
         <Controls

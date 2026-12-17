@@ -356,3 +356,29 @@ html.resizing-chat-columns * {
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* 视频画布交互光标与临时抓手（空格平移 / 中键拖动）：
+ * 默认空白画布为常规箭头；按住空格或拖动视口期间穿透节点事件并显示 grab / grabbing。 */
+.canvas-surface .react-flow__pane.selection:not(.draggable):not(.dragging) {
+  cursor: default;
+}
+
+.canvas-surface[data-space-panning="true"] .react-flow__pane {
+  cursor: grab;
+}
+
+.canvas-surface .react-flow__pane.dragging,
+.canvas-surface[data-space-panning="true"] .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+
+.canvas-surface[data-space-panning="true"] .react-flow__viewport,
+.canvas-surface[data-space-panning="true"] .react-flow__viewport *,
+.canvas-surface[data-space-panning="true"] .react-flow__nodesselection,
+.canvas-surface[data-space-panning="true"] .react-flow__nodesselection *,
+.canvas-surface .react-flow__pane.dragging .react-flow__viewport,
+.canvas-surface .react-flow__pane.dragging .react-flow__viewport *,
+.canvas-surface .react-flow__pane.dragging .react-flow__nodesselection,
+.canvas-surface .react-flow__pane.dragging .react-flow__nodesselection * {
+  pointer-events: none;
+}
