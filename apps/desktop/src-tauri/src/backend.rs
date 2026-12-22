@@ -391,7 +391,11 @@ fn spawn_backend(
     }
 
     let token = Uuid::new_v4().simple().to_string();
-    let (receiver, child) = app
+    let (vault, vault_port, vault_capability) = match crate::mcp_vault::McpVaultBridge::start() {
+        Ok((vault, port, capability)) => (Some(vault), port.to_string(), capability),
+        Err(_) => (None, String::new(), String::new()),
+    };
+    let command = app
         .shell()
         .sidecar("node")
         .map_err(|_| "无法定位内置 Node.js 运行时。")?
@@ -405,8 +409,9 @@ fn spawn_backend(
         .env("MEERKAT_RG_PATH", ripgrep_path)
         .env("MEERKAT_SESSION_TOKEN", &token)
         .env("MEERKAT_PARENT_PID", std::process::id().to_string())
-        .spawn()
-        .map_err(|_| "无法启动 Meerkat Backend。")?;
+        .env("MEERKAT_MCP_VAULT_PORT", vault_port)
+        .env("MEERKAT_MCP_VAULT_CAPABILITY", vault_capability);
+    let (receiver, child) = command.spawn().map_err(|_| "无法启动 Meerkat Backend。")?;
 
     manager.set_child(generation, child);
     tauri::async_runtime::spawn(read_backend_events(
@@ -414,6 +419,7 @@ fn spawn_backend(
         receiver,
         token,
         generation,
+        vault,
     ));
     Ok(())
 }
@@ -440,6 +446,7 @@ async fn read_backend_events(
     mut receiver: tauri::async_runtime::Receiver<CommandEvent>,
     token: String,
     generation: u64,
+    _vault: Option<crate::mcp_vault::McpVaultBridge>,
 ) {
     while let Some(event) = receiver.recv().await {
         match event {

@@ -157,6 +157,13 @@ export const meerkatConfigSchema = z
       .superRefine(validateLastUsedModel)
       .superRefine(validateQuickModel),
     mcpServers: z.record(mcpServerIdSchema, mcpServerConfigurationSchema),
+    /** Non-secret ownership and write intent; a pending record must be cleaned but is not yet adopted. */
+    mcpOAuth: z
+      .record(
+        mcpServerIdSchema,
+        z.enum(["persistent", "temporary", "pending-persistent", "temporary-pending-persistent"]),
+      )
+      .optional(),
     sessionCompaction: sessionCompactionSettingsSchema.default({
       triggerPercent: DEFAULT_SESSION_COMPACTION_TRIGGER_PERCENT,
     }),

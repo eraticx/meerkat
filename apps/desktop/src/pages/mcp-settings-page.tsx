@@ -1,6 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog } from "@base-ui/react/dialog";
-import { useEffect, useRef, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type SetStateAction } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AlertCircle, LoaderCircle, X } from "lucide-react";
 
@@ -8,6 +8,7 @@ import type { McpServer, McpServerConfiguration } from "@meerkat/protocol";
 
 import { McpServerForm } from "@/features/settings/components/mcp-server-form";
 import { McpServerList } from "@/features/settings/components/mcp-server-list";
+import { useMcpOAuth } from "@/features/settings/lib/use-mcp-oauth";
 import { SettingsSidebar } from "@/features/settings/components/settings-sidebar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -35,6 +36,8 @@ const usesMacOsTitleBarOverlay = navigator.userAgent.includes("Macintosh");
 export function McpSettingsPage() {
   useLocaleStore((state) => state.locale);
   const testingController = useRef<AbortController | null>(null);
+  const viewController = useRef<AbortController | null>(null);
+  const listRevision = useRef(0);
   const {
     servers,
     formState,
@@ -53,7 +56,6 @@ export function McpSettingsPage() {
     setField("formState", update);
   const setDeletingServer = (update: SetStateAction<McpServer | null>) =>
     setField("deletingServer", update);
-  const setIsLoading = (value: boolean) => setField("isLoading", value);
   const setIsSaving = (value: boolean) => setField("isSaving", value);
   const setLoadingServerId = (update: SetStateAction<string | null>) =>
     setField("loadingServerId", update);
@@ -64,35 +66,70 @@ export function McpSettingsPage() {
   ) => setField("testResult", update);
   const setError = (update: SetStateAction<string | null>) => setField("error", update);
 
+  const refreshServers = useCallback(
+    async (signal: AbortSignal) => {
+      const revision = ++listRevision.current;
+      try {
+        const current = await listMcpServers(signal);
+        if (!signal.aborted && revision === listRevision.current) setField("servers", current);
+      } finally {
+        if (!signal.aborted && revision === listRevision.current) setField("isLoading", false);
+      }
+    },
+    [setField],
+  );
+
   useEffect(() => {
     reset();
     const controller = new AbortController();
-    const load = async () => {
-      try {
-        setServers(await listMcpServers(controller.signal));
-      } catch (cause) {
-        if (!controller.signal.aborted) setError(mcpSettingsErrorMessage(cause));
-      } finally {
-        if (!controller.signal.aborted) setIsLoading(false);
-      }
-    };
+    viewController.current = controller;
+    const load = () =>
+      refreshServers(controller.signal).catch((cause: unknown) => {
+        if (!controller.signal.aborted) setField("error", mcpSettingsErrorMessage(cause));
+      });
     void load();
     const refresh = window.setInterval(() => void load(), 10_000);
     return () => {
       window.clearInterval(refresh);
+      viewController.current = null;
       controller.abort();
+      const testing = testingController.current;
+      testingController.current = null;
+      testing?.abort();
       reset();
     };
-  }, [reset]);
+  }, [refreshServers, reset, setField]);
 
-  useEffect(
-    () => () => {
-      const controller = testingController.current;
-      testingController.current = null;
-      controller?.abort();
-    },
-    [],
-  );
+  // Both automatic and explicit tests stay scoped to the saved service and this view.
+  const testServer = async (serverId: string) => {
+    if (!viewController.current || testingController.current) return;
+    setError(null);
+    setTestResult(null);
+    const controller = new AbortController();
+    testingController.current = controller;
+    setTestingServerId(serverId);
+    try {
+      const result = await testMcpServer(serverId, controller.signal);
+      if (!controller.signal.aborted && "toolCount" in result) {
+        setTestResult({ serverId, toolCount: result.toolCount });
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(mcpSettingsErrorMessage(cause));
+    } finally {
+      if (!controller.signal.aborted)
+        await refreshServers(controller.signal).catch(() => undefined);
+      if (testingController.current === controller) {
+        testingController.current = null;
+        setTestingServerId(null);
+      }
+    }
+  };
+
+  const oauth = useMcpOAuth({
+    onAuthorized: testServer,
+    refresh: refreshServers,
+    onError: setError,
+  });
 
   const editServer = async (server: McpServer) => {
     if (isSaving || loadingServerId || testingServerId) return;
@@ -109,69 +146,52 @@ export function McpSettingsPage() {
 
   const submitServer = async (values: McpServerConfiguration) => {
     if (isSaving || !formState) return;
+    const signal = viewController.current?.signal;
     setError(null);
     setIsSaving(true);
+    let saved: McpServer | undefined;
     try {
       const server =
         formState.kind === "create"
           ? await createMcpServer(values)
           : await updateMcpServer(formState.server.id, values);
+      if (signal?.aborted) return;
+      saved = server;
+      listRevision.current += 1;
       setServers((current) =>
-        formState.kind === "create"
-          ? [...current, server]
-          : current.map((candidate) => (candidate.id === server.id ? server : candidate)),
+        current.some(({ id }) => id === server.id)
+          ? current.map((candidate) => (candidate.id === server.id ? server : candidate))
+          : [...current, server],
       );
       setTestResult(null);
       setFormState(null);
     } catch (cause) {
-      setError(mcpSettingsErrorMessage(cause));
+      if (!signal?.aborted) setError(mcpSettingsErrorMessage(cause));
     } finally {
-      setIsSaving(false);
+      if (!signal?.aborted) setIsSaving(false);
     }
+    if (saved?.enabled && saved.transport === "streamable-http") await testServer(saved.id);
   };
 
   const confirmDeletion = async () => {
     if (isSaving || !deletingServer) return;
+    const signal = viewController.current?.signal;
     setError(null);
     setIsSaving(true);
     try {
       await deleteMcpServer(deletingServer.id);
+      if (signal?.aborted) return;
+      listRevision.current += 1;
       setServers((current) => current.filter(({ id }) => id !== deletingServer.id));
       if (testResult?.serverId === deletingServer.id) setTestResult(null);
       setDeletingServer(null);
     } catch (cause) {
+      if (signal?.aborted) return;
       setDeletingServer(null);
       setError(mcpSettingsErrorMessage(cause));
+      if (signal) await refreshServers(signal).catch(() => undefined);
     } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const testServer = async (server: McpServer) => {
-    if (isSaving || loadingServerId || testingController.current) return;
-    setError(null);
-    setTestResult(null);
-    const controller = new AbortController();
-    testingController.current = controller;
-    setTestingServerId(server.id);
-    try {
-      const toolCount = await testMcpServer(server.id, controller.signal);
-      setTestResult({ serverId: server.id, toolCount });
-      setServers(await listMcpServers(controller.signal));
-    } catch (cause) {
-      if (!controller.signal.aborted) {
-        setError(mcpSettingsErrorMessage(cause));
-        try {
-          setServers(await listMcpServers(controller.signal));
-        } catch {
-          // Keep the connection test failure message visible even if list refresh fails.
-        }
-      }
-    } finally {
-      if (testingController.current === controller) {
-        testingController.current = null;
-        setTestingServerId(null);
-      }
+      if (!signal?.aborted) setIsSaving(false);
     }
   };
 
@@ -215,12 +235,15 @@ export function McpSettingsPage() {
           loadingServerId={loadingServerId}
           testingServerId={testingServerId}
           testResult={testResult}
+          oauthProgress={oauth.progress}
+          onAuthorize={(server, mode) => void oauth.start(server.id, mode)}
+          onCancelAuthorization={() => void oauth.cancel()}
           onCreate={() => {
             setError(null);
             setFormState({ kind: "create" });
           }}
           onEdit={(server) => void editServer(server)}
-          onTest={(server) => void testServer(server)}
+          onTest={(server) => void testServer(server.id)}
           onDelete={setDeletingServer}
         />
 
@@ -280,6 +303,14 @@ function DeleteMcpServerDialog({
           </AlertDialog.Title>
           <AlertDialog.Description className="mt-1.5 text-sm leading-5 text-muted-foreground">
             {`“${server?.name}”${t("及其启动配置将被永久删除。")}`}
+            <span className="mt-2 block">
+              {t("同时清除 Meerkat 管理的本机 OAuth 凭证，不会撤销服务端授权。")}
+            </span>
+            {server?.transport === "streamable-http" && server.oauth ? (
+              <span className="mt-1 block">
+                {t("之前在 Meerkat 会话通过 Pi 保存的旧授权不受影响。")}
+              </span>
+            ) : null}
           </AlertDialog.Description>
           <div className="mt-5 flex justify-end gap-2">
             <AlertDialog.Close

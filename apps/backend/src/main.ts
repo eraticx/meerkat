@@ -108,7 +108,7 @@ async function startBackend(sessionToken: string | null): Promise<void> {
   const { configStore } = storage;
   const agentService = new AgentService(configStore, storage.database);
   const modelProviderService = new ModelProviderService(configStore);
-  const mcpServerService = new McpServerService(configStore);
+  const mcpServerService = new McpServerService(configStore, storage.paths);
   const commandPermissionService = new CommandPermissionService(configStore);
   const compactionSettingsService = new SessionCompactionSettingsService(configStore);
   const personalizationService = new PersonalizationService(storage.paths.globalAgentsFile);

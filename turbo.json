@@ -15,11 +15,16 @@
       "dependsOn": ["^build"],
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["NODE_EXTRA_CA_CERTS"]
+      "passThroughEnv": [
+        "NODE_EXTRA_CA_CERTS",
+        "MEERKAT_MCP_VAULT_PORT",
+        "MEERKAT_MCP_VAULT_CAPABILITY"
+      ]
     },
     "tauri:dev": {
       "cache": false,
       "persistent": true,
+      "passThroughEnv": ["MEERKAT_MCP_VAULT_PORT", "MEERKAT_MCP_VAULT_CAPABILITY"],
       "with": [
         "@meerkat/agent-tools#dev",
         "@meerkat/backend#dev",

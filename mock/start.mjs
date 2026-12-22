@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
@@ -167,7 +168,12 @@ async function main() {
       );
     }
 
-    const env = mock ? { ...process.env, NODE_EXTRA_CA_CERTS: mock.caPath } : process.env;
+    const env = { ...process.env, ...(mock ? { NODE_EXTRA_CA_CERTS: mock.caPath } : {}) };
+    if (!inspectOnly && (process.platform === "darwin" || process.platform === "win32")) {
+      // Desktop and its external dev Backend share a private, per-launch vault capability.
+      env.MEERKAT_MCP_VAULT_PORT = "16770";
+      env.MEERKAT_MCP_VAULT_CAPABILITY = randomBytes(32).toString("hex");
+    }
     turbo = spawn(
       process.execPath,
       [require.resolve("turbo"), "run", "tauri:dev", "--filter=@meerkat/desktop", ...turboArgs],

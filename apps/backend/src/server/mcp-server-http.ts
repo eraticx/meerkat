@@ -4,6 +4,10 @@ import {
   createMcpServerRequestSchema,
   getMcpServerResponseSchema,
   listMcpServersResponseSchema,
+  mcpOAuthAttemptIdSchema,
+  mcpOAuthAttemptStatusSchema,
+  mcpOAuthStartRequestSchema,
+  mcpOAuthStartResponseSchema,
   mcpServerIdSchema,
   mcpServerResponseSchema,
   testMcpServerResponseSchema,
@@ -16,6 +20,7 @@ import {
   McpServerNotFoundError,
   type McpServerService,
 } from "../mcp/configure.js";
+import { McpOAuthOperationError } from "../mcp/oauth-error.js";
 import { McpServerConnectionError, testMcpServerConnection } from "../mcp/test-connection.js";
 import { readJsonBody } from "./read-json-body.js";
 
@@ -63,14 +68,17 @@ export async function handleMcpServerRequest(
     const abort = () => controller.abort();
     request.once("aborted", abort);
     try {
-      const toolCount = await testMcpServerConnection(service, serverId, controller.signal);
-      return { status: 200, body: testMcpServerResponseSchema.parse({ toolCount }) };
+      const result = await testMcpServerConnection(service, serverId, controller.signal);
+      return { status: 200, body: testMcpServerResponseSchema.parse(result) };
     } catch (error) {
       throwMcpServerError(error);
     } finally {
       request.off("aborted", abort);
     }
   }
+
+  const oauth = await handleMcpOAuthRequest(service, request, url);
+  if (oauth) return oauth;
 
   const serverRoute = /^\/api\/mcp-servers\/([^/]+)$/.exec(url.pathname);
   if (
@@ -104,6 +112,53 @@ export async function handleMcpServerRequest(
   }
 }
 
+async function handleMcpOAuthRequest(
+  service: McpServerService,
+  request: IncomingMessage,
+  url: URL,
+): Promise<McpServerHttpResult | null> {
+  const route = /^\/api\/mcp-servers\/([^/]+)\/oauth(?:\/([^/]+))?$/.exec(url.pathname);
+  if (!route) return null;
+  const serverId = requireServerId(route[1] ?? "");
+  const attemptId = route[2];
+  const server = service.getServer(serverId);
+  if (!server) throwMcpServerNotFound();
+  try {
+    if (!attemptId) {
+      if (request.method === "POST") {
+        const body = mcpOAuthStartRequestSchema.safeParse(await readJsonBody(request));
+        if (!body.success) throw new ApiServiceError("INVALID_REQUEST", "OAuth 授权模式无效。");
+        // Reading the body is asynchronous; do not start from a pre-edit declaration.
+        const current = service.getServer(serverId);
+        if (!current) throwMcpServerNotFound();
+        const attempt = await service.oauth.start(current, body.data.mode);
+        return { status: 201, body: mcpOAuthStartResponseSchema.parse(attempt) };
+      }
+      if (request.method === "DELETE") {
+        await service.clearOAuth(serverId);
+        return { status: 204 };
+      }
+      return null;
+    }
+    if (!mcpOAuthAttemptIdSchema.safeParse(attemptId).success) {
+      throw new ApiServiceError("INVALID_REQUEST", "OAuth 授权尝试 ID 无效。");
+    }
+    if (request.method === "GET") {
+      return {
+        status: 200,
+        body: mcpOAuthAttemptStatusSchema.parse(service.oauth.getAttempt(serverId, attemptId)),
+      };
+    }
+    if (request.method === "DELETE") {
+      service.oauth.cancel(serverId, attemptId);
+      return { status: 204 };
+    }
+    return null;
+  } catch (error) {
+    throwMcpServerError(error);
+  }
+}
+
 function requireServerId(serverId: string): string {
   if (!mcpServerIdSchema.safeParse(serverId).success) {
     throw new ApiServiceError("INVALID_REQUEST", "MCP 服务 ID 格式无效。");
@@ -113,6 +168,14 @@ function requireServerId(serverId: string): string {
 
 function throwMcpServerError(error: unknown): never {
   if (error instanceof McpServerNotFoundError) throwMcpServerNotFound();
+  if (error instanceof McpOAuthOperationError) {
+    const codes = {
+      "not-found": "MCP_OAUTH_ATTEMPT_NOT_FOUND",
+      conflict: "MCP_OAUTH_CONFLICT",
+      "storage-unavailable": "MCP_OAUTH_STORAGE_UNAVAILABLE",
+    } as const;
+    throw new ApiServiceError(codes[error.kind], error.message);
+  }
   if (error instanceof McpServerConnectionError) {
     throw new ApiServiceError("MCP_CONNECTION_FAILED", error.message);
   }

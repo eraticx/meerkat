@@ -36,6 +36,12 @@ GET /api/slash-commands?projectId=<projectId>&worktreePath=<encoded-absolute-pat
 
 `/mcp:<name>` 在模型运行前通过 Pi 公共注册接口准备所选服务；自动审批模式先确认连接。MCP 工具使用 `deferred` exposure，初始不向模型声明完整 Schema，匹配工具从同次请求的下一次内部模型调用起可用。普通工具搜索首次发现服务也可在同次请求中完成。Pi 负责工具可见性与分支记录，连接在其运行时关闭时释放；不再使用 `search_mcp_tools`、`activate_mcp_tools` 或请求结束后统一重置工具集合。
 
+## MCP 授权命令
+
+`/mcp login` 和 `/mcp logout` 继续使用原生 Pi 命令处理未接管的服务。服务一旦通过设置页完成受管授权，`/mcp login` 会指引用户到「设置 → MCP 服务」检查连接并授权，`/mcp logout` 则只清除该服务的 Backend 本机凭证，不回退到旧 Pi 账号，也不撤销远端授权。
+
+如需清理旧授权，应在服务仍走旧链路时，在 **Meerkat 会话**使用 `/mcp logout`。它使用当前 Meerkat 环境的 `pi/mcp-auth.json`；独立 Pi 默认使用 `~/.pi/agent/mcp-auth.json`，不受设置页授权或删除影响。
+
 ## Skill 发现
 
 全局 Skill 位于当前环境数据目录的 `skills/<name>/SKILL.md` 或用户共享的 `~/.agents/skills/<name>/SKILL.md`，项目 Skill 位于 `<project>/.agents/skills/<name>/SKILL.md`。项目定义优先于共享和环境定义。文件必须具有合法 Frontmatter、与目录一致的名称，并保持在对应 Skill 根目录内；越界符号链接、无效文件和不可读文件会被忽略。

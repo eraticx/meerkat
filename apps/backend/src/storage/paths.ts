@@ -18,6 +18,8 @@ export interface MeerkatPaths {
   /** Directory containing retained full output for truncated command results. */
   commandOutputDirectory: string;
   skillsDirectory: string;
+  /** Directory for Windows DPAPI-protected MCP records, created only on a secure write. */
+  mcpCredentialsDirectory: string;
   /** Pi Coding Agent global directory scoped to the active Meerkat environment. */
   piAgentDirectory: string;
   /** 会话私有附件及 Markdown 计划文件。 */
@@ -47,6 +49,7 @@ export function resolveMeerkatPaths(rootDirectory: string): MeerkatPaths {
     pendingAttachmentsDirectory: join(rootDirectory, "uploads", "attachments"),
     commandOutputDirectory: join(rootDirectory, "command-output"),
     skillsDirectory: join(rootDirectory, "skills"),
+    mcpCredentialsDirectory: join(rootDirectory, "credentials", "mcp"),
     piAgentDirectory: join(rootDirectory, "pi"),
     sessionsDirectory: join(rootDirectory, "sessions"),
     databaseDirectory: join(rootDirectory, "db"),

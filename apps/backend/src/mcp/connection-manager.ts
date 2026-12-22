@@ -256,6 +256,7 @@ export class McpConnectionManager {
         const configuration = await prepareConnectionConfiguration(connection.server);
         const session = await connectMcpSession(configuration, signal, {
           toolNamespace: connection.server.id,
+          ...this.servers.oauth.connectionOptions(connection.server, true, signal),
         });
         return session;
       })();

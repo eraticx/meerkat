@@ -37,7 +37,7 @@ const TOOL_CALL_TIMEOUT_MS = 120_000;
  *
  * @param configuration - Validated STDIO or Streamable HTTP connection values.
  * @param signal - Optional cancellation signal while connecting and discovering tools.
- * @param options - Optional stable namespace for model-visible tool names.
+ * @param options - Optional tool namespace and HTTP authentication policy.
  * @returns Caller-scoped model tools backed by the live MCP client session.
  * @throws When initialization or tool discovery fails.
  */
@@ -64,7 +64,7 @@ export async function connectMcpTools(
  *
  * @param configuration - Validated STDIO or Streamable HTTP connection values.
  * @param signal - Optional cancellation signal while establishing the transport.
- * @param options - Optional stable namespace for model-visible tool names.
+ * @param options - Optional tool namespace and HTTP authentication policy.
  * @returns A caller-scoped session; Pi loads and validates the full catalog on first discovery.
  * @throws When transport initialization fails.
  */
@@ -74,7 +74,13 @@ export async function connectMcpSession(
   options: McpToolSessionOptions = {},
 ): Promise<McpToolSession> {
   try {
-    const client = await openMcpClient(configuration, "auto", CONNECTION_TIMEOUT_MS, signal);
+    const client = await openMcpClient(
+      configuration,
+      "auto",
+      CONNECTION_TIMEOUT_MS,
+      signal,
+      options,
+    );
     return createSession(client, options.toolNamespace);
   } catch (error) {
     // Mirror Pi 1.8's MCP runtime: a stdio server that only speaks MCP 2026-07-28 may exit or
@@ -91,6 +97,7 @@ export async function connectMcpSession(
         STATELESS_PROTOCOL_VERSION,
         Math.min(STATELESS_RESTART_TIMEOUT_MS, CONNECTION_TIMEOUT_MS),
         signal,
+        options,
       );
       return createSession(client, options.toolNamespace);
     } catch (retryError) {
@@ -104,7 +111,8 @@ async function openMcpClient(
   configuration: McpConnectionConfiguration,
   protocol: McpProtocolMode,
   connectTimeoutMs: number,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  options: McpToolSessionOptions,
 ): Promise<McpClient> {
   signal?.throwIfAborted();
   const client = new McpClient({
@@ -114,7 +122,12 @@ async function openMcpClient(
     requestTimeoutMs: CONNECTION_TIMEOUT_MS,
     connectTimeoutMs,
   });
-  const transport = createMcpTransport(configuration);
+  const transport = createMcpTransport(
+    configuration,
+    undefined,
+    options.authProvider,
+    options.fetch,
+  );
   let cancellation: Promise<void> | undefined;
   const abort = () => {
     cancellation ??= client.close().catch(() => undefined);

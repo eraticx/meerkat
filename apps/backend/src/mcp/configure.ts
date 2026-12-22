@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import type {
   CreateMcpServerRequest,
+  McpOAuthStatus,
   McpServer,
   McpServerDetail,
   UpdateMcpServerRequest,
@@ -9,13 +10,16 @@ import type {
 
 import type { MeerkatConfig } from "../storage/config.js";
 import type { MeerkatConfigStore } from "../storage/config-store.js";
+import type { MeerkatPaths } from "../storage/paths.js";
 import {
   McpConnectionManager,
   type ManagedMcpToolSession,
   type McpDiscoveryMode,
 } from "./connection-manager.js";
+import { McpOAuthService } from "./oauth-service.js";
 
 type StoredMcpServer = MeerkatConfig["mcpServers"][string];
+type McpOAuthMarker = NonNullable<MeerkatConfig["mcpOAuth"]>[string];
 
 /** Signals that an MCP configuration mutation targets a server that no longer exists. */
 export class McpServerNotFoundError extends Error {}
@@ -27,13 +31,28 @@ export class DuplicateMcpServerNameError extends Error {}
 export class McpServerService {
   private config: MeerkatConfig;
   private readonly connections: McpConnectionManager;
+  /** OAuth control and transport integration scoped to this Backend process. */
+  public readonly oauth: McpOAuthService;
   private readonly runtimeStatuses = new Map<symbol, Map<string, McpServer["connection"]>>();
   private pendingMutation: Promise<void> = Promise.resolve();
   private sessionInvalidator: ((serverId: string, enabled: boolean) => Promise<void>) | null = null;
 
-  public constructor(private readonly configStore: MeerkatConfigStore) {
+  public constructor(
+    private readonly configStore: MeerkatConfigStore,
+    paths: Pick<MeerkatPaths, "mcpCredentialsDirectory">,
+  ) {
     this.config = configStore.get();
     this.connections = new McpConnectionManager(this);
+    this.oauth = new McpOAuthService(
+      {
+        marker: (id) => this.config.mcpOAuth?.[id],
+        setMarker: (id, value) => this.persistOAuthMarker(id, value),
+        mutate: (action) => this.runSerializedMutation(action),
+        changed: (id) =>
+          this.invalidateConnections(id, this.config.mcpServers[id]?.enabled ?? false),
+      },
+      paths.mcpCredentialsDirectory,
+    );
   }
 
   /** Registers the Backend callback that refreshes loaded Session tool definitions. */
@@ -47,16 +66,15 @@ export class McpServerService {
   public listServers(): McpServer[] {
     return Object.entries(this.config.mcpServers).map(([id, server]) => {
       const detail = { id, ...server } as McpServerDetail;
-      if (!server.enabled) {
-        return toMcpServer(id, server, disconnectedStatus());
-      }
+      const oauth = this.oauth.status(detail);
+      if (!server.enabled) return toMcpServer(id, server, disconnectedStatus(), oauth);
       const runtime = this.runtimeStatus(id);
       const diagnostic = this.connections.getStatus(detail);
       const connection =
         runtime && (runtime.state !== "disconnected" || diagnostic.state === "disconnected")
           ? runtime
           : diagnostic;
-      return toMcpServer(id, server, connection);
+      return toMcpServer(id, server, connection, oauth);
     });
   }
 
@@ -90,7 +108,7 @@ export class McpServerService {
       const server: StoredMcpServer = request;
       await this.persistServers({ ...this.config.mcpServers, [id]: server });
       await this.sessionInvalidator?.(id, server.enabled);
-      return toMcpServer(id, server, disconnectedStatus());
+      return toMcpServer(id, server, disconnectedStatus(), this.oauth.status({ id, ...server }));
     });
   }
 
@@ -111,33 +129,64 @@ export class McpServerService {
       }
       const server: StoredMcpServer = request;
       await this.persistServers({ ...this.config.mcpServers, [serverId]: server });
-      this.connections.retireServer(serverId);
-      await this.sessionInvalidator?.(serverId, server.enabled);
+      this.oauth.configurationChanged(serverId);
+      await this.invalidateConnections(serverId, server.enabled);
       return toMcpServer(
         serverId,
         server,
-        server.enabled
-          ? this.connections.getStatus({ id: serverId, ...server })
-          : disconnectedStatus(),
+        disconnectedStatus(),
+        this.oauth.status({ id: serverId, ...server }),
       );
     });
   }
 
   /**
-   * Permanently removes one MCP server declaration.
+   * Removes managed credentials before deleting a server declaration and its takeover marker.
    *
    * @param serverId - Stable configured server ID.
    * @throws {McpServerNotFoundError} When the server no longer exists.
    */
   public async deleteServer(serverId: string): Promise<void> {
     await this.runSerializedMutation(async () => {
-      if (!this.config.mcpServers[serverId]) throw new McpServerNotFoundError();
-      const servers = Object.fromEntries(
-        Object.entries(this.config.mcpServers).filter(([id]) => id !== serverId),
-      );
-      await this.persistServers(servers);
-      this.connections.retireServer(serverId);
-      await this.sessionInvalidator?.(serverId, false);
+      const server = this.config.mcpServers[serverId];
+      if (!server) throw new McpServerNotFoundError();
+      let credentialsCleared = false;
+      try {
+        await this.oauth.clear(serverId, async () => {
+          credentialsCleared = true;
+          this.config = await this.configStore.update((current) => ({
+            ...current,
+            mcpServers: omitServerId(current.mcpServers, serverId),
+            mcpOAuth: omitServerId(current.mcpOAuth ?? {}, serverId),
+          }));
+          this.oauth.forget(serverId);
+        });
+      } catch (error) {
+        if (credentialsCleared)
+          await this.invalidateConnections(serverId, server.enabled).catch(() => undefined);
+        throw error;
+      }
+      await this.invalidateConnections(serverId, false);
+    });
+  }
+
+  /** Clears only the Meerkat-managed grant; owned services do not fall back to Pi sign-in. */
+  public clearOAuth(serverId: string): Promise<void> {
+    return this.runSerializedMutation(async () => {
+      const server = this.config.mcpServers[serverId];
+      if (!server) throw new McpServerNotFoundError();
+      let credentialsCleared = false;
+      try {
+        await this.oauth.clear(serverId, async () => {
+          credentialsCleared = true;
+          const marker = this.config.mcpOAuth?.[serverId];
+          if (marker === "pending-persistent") await this.persistOAuthMarker(serverId, undefined);
+          else if (marker && marker !== "temporary")
+            await this.persistOAuthMarker(serverId, "temporary");
+        });
+      } finally {
+        if (credentialsCleared) await this.invalidateConnections(serverId, server.enabled);
+      }
     });
   }
 
@@ -169,8 +218,18 @@ export class McpServerService {
     this.runtimeStatuses.set(key, statuses);
     let closed = false;
     return {
-      update: (serverId: string, status: McpServer["connection"]) => {
-        if (!closed && this.config.mcpServers[serverId]?.enabled) statuses.set(serverId, status);
+      update: (
+        serverId: string,
+        status: McpServer["connection"],
+        generation: symbol | undefined,
+      ) => {
+        if (
+          !closed &&
+          this.config.mcpServers[serverId]?.enabled &&
+          this.oauth.generation(serverId) === generation
+        ) {
+          statuses.set(serverId, status);
+        }
       },
       close: () => {
         closed = true;
@@ -191,10 +250,29 @@ export class McpServerService {
     return current;
   }
 
-  /** Closes all diagnostic MCP transports before Backend storage shuts down. */
-  public closeConnections(): Promise<void> {
+  /** Cancels pending authorization and closes all diagnostic transports before storage shuts down. */
+  public async closeConnections(): Promise<void> {
     this.runtimeStatuses.clear();
-    return this.connections.closeAll();
+    await Promise.all([this.oauth.close(), this.connections.closeAll()]);
+  }
+
+  private async invalidateConnections(serverId: string, enabled: boolean): Promise<void> {
+    this.connections.retireServer(serverId);
+    for (const statuses of this.runtimeStatuses.values()) statuses.delete(serverId);
+    await this.sessionInvalidator?.(serverId, enabled);
+  }
+
+  private async persistOAuthMarker(
+    serverId: string,
+    marker: McpOAuthMarker | undefined,
+  ): Promise<void> {
+    this.config = await this.configStore.update((current) => ({
+      ...current,
+      mcpOAuth:
+        marker === undefined
+          ? omitServerId(current.mcpOAuth ?? {}, serverId)
+          : { ...current.mcpOAuth, [serverId]: marker },
+    }));
   }
 
   private async persistServers(mcpServers: MeerkatConfig["mcpServers"]): Promise<void> {
@@ -211,10 +289,15 @@ export class McpServerService {
   }
 }
 
+function omitServerId<T>(values: Readonly<Record<string, T>>, id: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => key !== id));
+}
+
 function toMcpServer(
   id: string,
   server: StoredMcpServer,
   connection: McpServer["connection"],
+  oauth: McpOAuthStatus | null,
 ): McpServer {
   if (server.transport === "streamable-http") {
     return {
@@ -225,6 +308,7 @@ function toMcpServer(
       headerCount: Object.keys(server.headers).length,
       enabled: server.enabled,
       connection,
+      oauth,
     };
   }
   return {

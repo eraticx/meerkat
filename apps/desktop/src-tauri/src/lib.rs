@@ -1,6 +1,7 @@
 mod backend;
 mod backend_log;
 mod image_export;
+mod mcp_vault;
 mod notification;
 mod terminal;
 #[cfg(desktop)]
@@ -104,6 +105,12 @@ pub fn run() {
             }
             #[cfg(not(any(debug_assertions, feature = "external-backend")))]
             backend::start(app);
+            #[cfg(any(debug_assertions, feature = "external-backend"))]
+            if app.config().identifier == "com.eraticx.meerkat.dev" {
+                if let Some(vault) = mcp_vault::McpVaultBridge::start_development() {
+                    app.manage(vault);
+                }
+            }
             Ok(())
         });
 

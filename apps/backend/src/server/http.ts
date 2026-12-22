@@ -240,6 +240,7 @@ async function handleRequest(
     operation = "mcp_server";
     const mcpServerResult = await handleMcpServerRequest(mcpServerService, request, url);
     if (mcpServerResult) {
+      response.setHeader("Cache-Control", "no-store");
       if (mcpServerResult.status === 204) {
         response.writeHead(204).end();
       } else {

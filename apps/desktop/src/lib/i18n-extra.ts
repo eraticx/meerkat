@@ -1,5 +1,6 @@
 import { appUpdateMessages } from "./i18n-app-update";
 import { imageCreationMessages } from "./i18n-image-creation";
+import { mcpOAuthMessages } from "./i18n-mcp-oauth";
 import { chatRenderingMessages } from "./i18n-chat-rendering";
 import { toolPresentationMessages } from "./i18n-tool-presentation";
 import { videoModelMessages } from "./i18n-video-models";
@@ -146,6 +147,7 @@ export const extraMessages = {
   未连接: { en: "Disconnected", "zh-CN": "未连接" },
   "正在加载 MCP 服务": { en: "Loading MCP servers", "zh-CN": "正在加载 MCP 服务" },
   测试连接: { en: "Test connection", "zh-CN": "测试连接" },
+  ...mcpOAuthMessages,
   连接中: { en: "Connecting", "zh-CN": "连接中" },
   连接失败: { en: "Connection failed", "zh-CN": "连接失败" },
   "连接失败（HTTP {status}）": {

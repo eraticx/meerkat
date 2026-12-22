@@ -19,6 +19,17 @@ export const mcpConnectionStatusSchema = z
 
 export type McpConnectionStatus = z.infer<typeof mcpConnectionStatusSchema>;
 
+/** Browser authorization state independent of MCP transport or tool discovery success. */
+export const mcpOAuthStatusSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("idle") }).strict(),
+  z.object({ state: z.literal("required"), reauthorize: z.boolean() }).strict(),
+  z.object({ state: z.literal("unsupported") }).strict(),
+  z.object({ state: z.literal("storage-unavailable"), temporaryAllowed: z.boolean() }).strict(),
+  z.object({ state: z.literal("authorized"), mode: z.enum(["persistent", "temporary"]) }).strict(),
+]);
+
+export type McpOAuthStatus = z.infer<typeof mcpOAuthStatusSchema>;
+
 /** 配置 MCP 服务的 16 位小写十六进制 ID。 */
 export const mcpServerIdSchema = shortHexIdSchema;
 
@@ -124,6 +135,8 @@ const streamableHttpMcpServerSchema = z
     url: streamableHttpUrlSchema,
     headerCount: z.number().int().min(0).max(100),
     connection: mcpConnectionStatusSchema,
+    /** Null when the transport is not eligible for OAuth, such as a static Authorization header. */
+    oauth: mcpOAuthStatusSchema.nullable(),
   })
   .strict();
 
@@ -167,12 +180,41 @@ export const mcpServerResponseSchema = z.object({ server: mcpServerSchema }).str
 
 export type McpServerResponse = z.infer<typeof mcpServerResponseSchema>;
 
-/** Successful result of one on-demand MCP connection and tool-discovery check. */
-export const testMcpServerResponseSchema = z
-  .object({ toolCount: z.number().int().positive() })
-  .strict();
+/** Tool discovery result or a verified authorization diagnostic that the caller can act on. */
+export const testMcpServerResponseSchema = z.union([
+  z.object({ toolCount: z.number().int().positive() }).strict(),
+  z.object({ oauth: mcpOAuthStatusSchema }).strict(),
+]);
 
 export type TestMcpServerResponse = z.infer<typeof testMcpServerResponseSchema>;
+
+/** Explicitly chooses whether the grant may survive the Backend process. */
+export const mcpOAuthStartRequestSchema = z
+  .object({ mode: z.enum(["persistent", "temporary"]) })
+  .strict();
+export type McpOAuthMode = z.infer<typeof mcpOAuthStartRequestSchema>["mode"];
+
+export const mcpOAuthAttemptIdSchema = shortHexIdSchema;
+
+/** The authorization URL is returned only when starting an attempt, never by status reads. */
+export const mcpOAuthStartResponseSchema = z
+  .object({
+    attemptId: mcpOAuthAttemptIdSchema,
+    authorizationUrl: streamableHttpUrlSchema.nullable(),
+  })
+  .strict();
+export type McpOAuthStartResponse = z.infer<typeof mcpOAuthStartResponseSchema>;
+
+/** Status of a one-shot browser authorization attempt, without remote response data. */
+export const mcpOAuthAttemptStatusSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("waiting") }).strict(),
+  z.object({ state: z.literal("saving") }).strict(),
+  z.object({ state: z.literal("authorized") }).strict(),
+  z.object({ state: z.literal("cancelled") }).strict(),
+  z.object({ state: z.literal("expired") }).strict(),
+  z.object({ state: z.literal("failed"), message: z.string().min(1).max(300) }).strict(),
+]);
+export type McpOAuthAttemptStatus = z.infer<typeof mcpOAuthAttemptStatusSchema>;
 
 function hasUniqueCaseInsensitiveKeys(values: Readonly<Record<string, string>>): boolean {
   const normalizedKeys = Object.keys(values).map((name) => name.toLowerCase());

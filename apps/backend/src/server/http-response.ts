@@ -120,10 +120,15 @@ function statusForError(code: ApiErrorCode): number {
     case "IMAGE_REQUEST_INCONSISTENT":
       return 409;
     case "MCP_SERVER_NOT_FOUND":
+    case "MCP_OAUTH_ATTEMPT_NOT_FOUND":
     case "SKILL_NOT_FOUND":
       return 404;
     case "MCP_CONNECTION_FAILED":
       return 502;
+    case "MCP_OAUTH_CONFLICT":
+      return 409;
+    case "MCP_OAUTH_STORAGE_UNAVAILABLE":
+      return 503;
     case "MODEL_PROVIDER_NOT_FOUND":
       return 404;
     case "CANVAS_NOT_FOUND":

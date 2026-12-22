@@ -11,6 +11,10 @@ GET    /api/mcp-servers/:serverId
 PATCH  /api/mcp-servers/:serverId
 DELETE /api/mcp-servers/:serverId
 POST   /api/mcp-servers/:serverId/test
+POST   /api/mcp-servers/:serverId/oauth
+DELETE /api/mcp-servers/:serverId/oauth
+GET    /api/mcp-servers/:serverId/oauth/:attemptId
+DELETE /api/mcp-servers/:serverId/oauth/:attemptId
 ```
 
 支持两种配置：
@@ -18,7 +22,19 @@ POST   /api/mcp-servers/:serverId/test
 - `stdio`：`name`、`enabled`、`command`、`args`、`env`；
 - `streamable-http`：`name`、`enabled`、`url`、`headers`。
 
-列表响应只返回脱敏后的参数数量、环境变量数量或 Header 数量，以及运行时连接状态 `connection`（含 `state`、`toolCount`、可空 `httpStatus` 与脱敏截断后的 `error`）。只有单项详情接口为显式编辑流程返回完整配置。测试接口按需连接并返回 `toolCount`，连接失败时返回脱敏后的原因与 HTTP 状态码（如有），不把原始凭证、stderr、环境变量或 Header 写入公共响应。
+列表响应返回参数数量、环境变量数量或 Header 数量，以及运行时连接状态 `connection`（含 `state`、`toolCount`、可空 `httpStatus` 与脱敏截断后的 `error`）。HTTP 服务另返回 `oauth`，不适用时为 `null`，与 `connection` 独立。只有单项详情接口为显式编辑流程返回完整配置；受管 OAuth 凭证不在服务详情中。列表查询不会发起连接探测。
+
+## 测试连接与 OAuth
+
+`POST /test` 只连接并读取工具目录，不执行 MCP 工具。返回 `{ toolCount }`（正整数）或 `{ oauth }`：已验证需要授权（`required`，含 `reauthorize`）、不支持当前客户端注册方式（`unsupported`），或受管凭证库不可用（`storage-unavailable`，含 `temporaryAllowed`）。普通鉴权、网络或工具目录错误仍返回连接失败。列表的 `oauth` 另外可以是 `idle` 或 `authorized`（含 `mode`）；已授权不代表已连接。
+
+设置页保存已启用的 Streamable HTTP 服务后自动测试该服务，也可手动测试。在没有显式 `Authorization` Header 时，先尝试受管令牌及静默刷新；遇到 `401` 或明确的 `insufficient_scope` 挑战，优先使用 `WWW-Authenticate` 的 `resource_metadata`，没有该提示时探测 `/.well-known/oauth-protected-resource`。只有受保护资源和授权服务器的元数据通过验证才提供授权操作；普通 `401/403` 本身不足以触发授权。
+
+- `POST /oauth` 接收 `{ mode: "persistent" }` 或显式的 `{ mode: "temporary" }`，只接受已启用且通过发现验证的服务。成功返回 `201` 和 `{ attemptId, authorizationUrl }`，授权地址只供发起方打开系统浏览器。
+- `GET /oauth/:attemptId` 返回 `waiting`、`saving`、`authorized`、`cancelled`、`expired` 或 `failed`；`failed` 附脱敏 `message`。设置页在收到 `authorized` 后自动重测，不需要打开会话或配置模型。
+- `DELETE /oauth/:attemptId` 取消尚未进入保存阶段的尝试，返回 `204`。`DELETE /oauth` 取消未完成的尝试并清除该服务的本机受管授权，返回 `204`；已接管服务不回退到 Pi。
+
+停用保留已保存凭证。`DELETE /api/mcp-servers/:serverId` 先清除该服务受管的本机令牌和客户端注册，再删除配置；无法确认本机凭证已清理时保留配置并返回错误。不清理旧 Pi 凭证，不调用远端撤销接口。
 
 ## Session 行为
 
@@ -28,12 +44,15 @@ POST   /api/mcp-servers/:serverId/test
 
 配置新增、修改、停用或删除通知已加载 Host，活动操作到达 idle 后重建原生 MCP 运行时；停用或删除的服务在权限检查中立即拒绝。Backend 仅使用 Pi 公共扩展 API，不修改私有字段。
 
-会话连接由 Pi 运行时拥有，关闭会话时一并释放；设置页连接诊断使用 Pi 底层客户端，其诊断连接由 Backend 复用并在空闲后关闭。工具调用仍经过 Session 权限、审批和持久调用登记。列表连接状态汇总活跃 Pi 运行时，工具数量不再限制为 200。OAuth 凭证写入当前环境的 `pi/mcp-auth.json`，不进入 API 响应或会话事件。
+会话连接由 Pi 运行时拥有，关闭会话时一并释放；设置页诊断连接由 Backend 复用并在空闲后关闭。已接管服务的诊断与会话使用同一 Backend 凭证，授权变化后沿用 idle 重建机制；未接管的会话仍使用 Pi 旧链路。工具调用仍经过 Session 权限、审批和持久调用登记。受管令牌和客户端密钥不进入 API 响应或会话事件，详见 [MCP 客户端架构](../architecture/modules/mcp-client.md)。
 
 ## 错误
 
-| 状态  | 错误码                  | 含义                       |
-| ----- | ----------------------- | -------------------------- |
-| `400` | `INVALID_REQUEST`       | 配置、ID 或名称冲突无效    |
-| `404` | `MCP_SERVER_NOT_FOUND`  | 服务不存在或已删除         |
-| `502` | `MCP_CONNECTION_FAILED` | 连接、初始化或工具发现失败 |
+| 状态  | 错误码                          | 含义                               |
+| ----- | ------------------------------- | ---------------------------------- |
+| `400` | `INVALID_REQUEST`               | 无效配置、ID、授权模式或名称冲突   |
+| `404` | `MCP_SERVER_NOT_FOUND`          | 服务不存在或已删除                 |
+| `404` | `MCP_OAUTH_ATTEMPT_NOT_FOUND`   | 授权尝试不存在或已被新尝试替换     |
+| `409` | `MCP_OAUTH_CONFLICT`            | 当前配置、授权方式或尝试状态不允许 |
+| `502` | `MCP_CONNECTION_FAILED`         | 连接、初始化或工具发现失败         |
+| `503` | `MCP_OAUTH_STORAGE_UNAVAILABLE` | 凭证库不可用，无法完成当前授权操作 |

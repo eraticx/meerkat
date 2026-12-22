@@ -24,6 +24,8 @@ import type { McpServerDetail } from "@meerkat/protocol";
 import type { McpServerService } from "./configure.js";
 import { resolveCodemodeMcpTargets } from "./codemode-targets.js";
 import { describeMcpConnectionFailure } from "./connection-error.js";
+import { handleManagedMcpCommand } from "./oauth-session-command.js";
+import type { McpOAuthService } from "./oauth-service.js";
 
 const STATELESS_MCP_PROTOCOL = "2026-07-28";
 
@@ -49,7 +51,14 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
     hidden: true,
     factory: async (pi) => {
       const status = options.service.registerRuntimeStatus();
-      const registered = new Set<string>();
+      const registered = new Map<
+        string,
+        {
+          server: McpServerDetail;
+          version: symbol | undefined;
+          auth: ReturnType<McpOAuthService["connectionOptions"]>;
+        }
+      >();
       const declined = new Set<string>();
       const changes = new Set<Promise<unknown>>();
       const generations = new Map<string, symbol>();
@@ -84,8 +93,16 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
         ctx.signal?.throwIfAborted();
         if (disposed) throw new Error("当前 MCP 运行时已关闭。");
         for (const server of candidates) {
-          pi.registerMcpServer(server.id, toPiConfig(server));
-          registered.add(server.id);
+          const auth = options.service.oauth.connectionOptions(server, false);
+          registered.set(server.id, {
+            server,
+            auth,
+            version: options.service.oauth.generation(server.id),
+          });
+          pi.registerMcpServer(
+            server.id,
+            toPiConfig(server, options.service.oauth.isManaged(server)),
+          );
         }
         // Preparation has no turn signal yet; Pi's tool-call hook waits for readiness once running.
         if (ctx.signal) await waitForRegistration(Promise.all([...changes]), ctx.signal);
@@ -125,6 +142,28 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
 
       const nativeApi: ExtensionAPI = {
         ...pi,
+        registerCommand: (name, command) =>
+          pi.registerCommand(
+            name,
+            name === "mcp"
+              ? {
+                  ...command,
+                  handler: async (args, ctx) => {
+                    if (
+                      !(await handleManagedMcpCommand(
+                        options.service,
+                        registered,
+                        args,
+                        ctx,
+                        command.handler,
+                      ))
+                    ) {
+                      await command.handler(args, ctx);
+                    }
+                  },
+                }
+              : command,
+          ),
         registerTool: ((definition: ToolDefinition) => {
           const serverId = definition.namespace?.name.replace(/^mcp__/, "");
           const server = serverId ? options.service.getServer(serverId) : null;
@@ -149,7 +188,7 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
                         ? [serverId]
                         : resourceServer
                           ? [resourceServer]
-                          : [...registered];
+                          : [...registered.keys()];
                       if (
                         definition.exposure === "hidden" ||
                         targets.some((id) => !options.service.getServer(id)?.enabled)
@@ -207,7 +246,10 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
         }) as ExtensionAPI["on"],
       };
 
-      const createTransport: McpTransportFactory = (entry, cwd, authProvider) => {
+      const createTransport: McpTransportFactory = (entry, cwd, legacyAuthProvider) => {
+        const registration = registered.get(entry.name);
+        const appAuth = registration?.auth.authProvider;
+        const authProvider = appAuth ?? legacyAuthProvider;
         const generation = Symbol();
         generations.set(entry.name, generation);
         let lastUnauthorizedStatus: number | null = null;
@@ -227,7 +269,11 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
             ? {
                 transport: "streamable-http",
                 url: entry.config.url,
-                headers: entry.config.headers ?? {},
+                // Pi's OAuth marker is registration-only; the transport receives only user headers.
+                headers:
+                  registration?.server.transport === "streamable-http"
+                    ? registration.server.headers
+                    : (entry.config.headers ?? {}),
               }
             : {
                 transport: "stdio",
@@ -237,6 +283,7 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
               },
           "cwd" in entry.config ? resolve(cwd, entry.config.cwd ?? ".") : cwd,
           observedAuthProvider,
+          registration?.auth.fetch,
         );
         // Server log bodies are untrusted and may contain credentials or private paths.
         const onMessage = transport.onMessage.bind(transport);
@@ -252,7 +299,7 @@ export function createPiMcpExtension(options: PiMcpOptions): InlineExtension {
           });
         const update = (value: Parameters<typeof status.update>[1]) => {
           if (!disposed && generations.get(entry.name) === generation)
-            status.update(entry.name, value);
+            status.update(entry.name, value, registration?.version);
         };
         const requests = new Map<unknown, ObservedMcpMethod>();
         let count = 0;
@@ -445,7 +492,7 @@ async function waitForRegistration(pending: Promise<unknown>, signal?: AbortSign
 }
 
 /** Uses stable app IDs as Pi server names; free-form display names remain searchable metadata. */
-function toPiConfig(server: McpServerDetail): McpServerConfig {
+function toPiConfig(server: McpServerDetail, managedOAuth: boolean): McpServerConfig {
   const common = {
     enabled: server.enabled,
     exposure: "deferred" as const,
@@ -454,7 +501,13 @@ function toPiConfig(server: McpServerDetail): McpServerConfig {
   };
   return server.transport === "stdio"
     ? { ...common, command: server.command, args: [...server.args], env: { ...server.env } }
-    : { ...common, url: server.url, headers: { ...server.headers } };
+    : {
+        ...common,
+        url: server.url,
+        // Public Pi config disables its native OAuth when Authorization is declared. No sentinel
+        // goes on the wire; the custom transport supplies the app-owned provider instead.
+        headers: { ...server.headers, ...(managedOAuth ? { Authorization: "" } : {}) },
+      };
 }
 
 function toObservedMcpMethod(method: string): ObservedMcpMethod | null {
