@@ -18,6 +18,7 @@ export const emptyView = (): SessionView => ({
   historyCursor: null,
   historyLeafId: null,
   historyEntryId: null,
+  historyPrependVersion: 0,
   leadingContinuation: null,
   leafId: null,
   streamingMessage: null,

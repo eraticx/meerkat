@@ -14,7 +14,7 @@ export function useContinuationHistory({
   readonly isActive: boolean;
   readonly hasOlderHistory: boolean;
   readonly isLoadingHistory: boolean;
-  readonly onLoadHistory: () => Promise<void>;
+  readonly onLoadHistory: () => Promise<boolean>;
 }) {
   const attemptedHistory = useRef<string | null>(null);
   useEffect(() => {

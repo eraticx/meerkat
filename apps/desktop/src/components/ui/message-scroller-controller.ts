@@ -1,16 +1,17 @@
-import * as React from "react";
+import type { RefObject } from "react";
 
 import * as geom from "./message-scroller-geometry";
 import type {
   ExternalStore,
+  MessageScrollerButtonDirection,
   MessageScrollerDefaultScrollPosition,
   MessageScrollerScrollOptions,
   MessageScrollerScrollable,
   PendingScrollRequest,
-  PrependRestoreState,
   RegisterMessage,
   ScrollerContextValue,
 } from "./message-scroller-geometry";
+import { MessageReadingPosition } from "./message-scroller-reading";
 import { MessageVisibilityTracker } from "./message-scroller-visibility";
 
 type ScrollMode = "following-bottom" | "free-scrolling" | "anchored-to-message" | "settling-jump";
@@ -27,14 +28,15 @@ interface ControllerOptions {
  * 封装单会话消息视口的滚动状态机：负责初始定位、历史前插保位、尾部新回合锚定
  * 与流式自动跟随，并在整个 Provider 生命周期内提供稳定回调引用。
  */
-class MessageScrollerController {
-  public readonly viewportRef: React.RefObject<HTMLDivElement | null> = { current: null };
-  public readonly preserveScrollOnPrependRef: React.RefObject<boolean> = { current: true };
+export class MessageScrollerController {
+  public readonly viewportRef: RefObject<HTMLDivElement | null> = { current: null };
+  public readonly preserveScrollOnPrependRef: RefObject<boolean> = { current: true };
   public readonly pendingDefaultScrollStore: ExternalStore<boolean>;
   public readonly stateStore: ExternalStore<MessageScrollerScrollable>;
   public readonly context: ScrollerContextValue;
 
   private readonly visibility: MessageVisibilityTracker;
+  private readonly reading: MessageReadingPosition;
   private readonly handledAnchors = new WeakSet<HTMLElement>();
   private options: ControllerOptions;
   private autoscrolling = false;
@@ -47,11 +49,7 @@ class MessageScrollerController {
   private mode: ScrollMode;
   private pendingScrollFrame: number | null = null;
   private pendingScrollToMessage: PendingScrollRequest | null = null;
-  private prependRestore: PrependRestoreState | null = null;
   private root: HTMLDivElement | null = null;
-  private spacer: HTMLDivElement | null = null;
-  private spacerGap = 0;
-  private spacerHeight = 0;
   private stateFrame: number | null = null;
   private streamingTurn: HTMLElement | null = null;
 
@@ -66,23 +64,30 @@ class MessageScrollerController {
     this.visibility = new MessageVisibilityTracker({
       getContent: () => this.content,
       getViewport: () => this.viewportRef.current,
-      getSpacer: () => this.spacer,
+      getSpacer: () => this.reading.spacerElement,
       getScrollMargin: () => this.options.scrollMargin,
       getScrollPreviousItemPeek: () => this.options.scrollPreviousItemPeek,
       onMessageRegistered: this.handleMessageRegistered,
+    });
+    this.reading = new MessageReadingPosition({
+      getContent: () => this.content,
+      getViewport: () => this.viewportRef.current,
+      getMessage: (id) => this.visibility.getElement(id),
     });
     this.context = {
       handleContentChange: this.handleContentChange,
       handleResize: this.handleResize,
       observeVisibility: this.visibility.observe,
+      pauseForReading: this.pauseForReading,
       pendingDefaultScrollStore: this.pendingDefaultScrollStore,
       preserveScrollOnPrependRef: this.preserveScrollOnPrependRef,
+      restoreReadingPosition: this.restoreReadingPosition,
       scrollToEnd: this.scrollToEnd,
       scrollToMessage: this.scrollToMessage,
       scrollToStart: this.scrollToStart,
       setContentElement: this.setContentElement,
       setRootElement: this.setRootElement,
-      setSpacerElement: this.setSpacerElement,
+      setSpacerElement: this.reading.attachSpacer,
       setViewportElement: this.setViewportElement,
       stateStore: this.stateStore,
       syncAfterScroll: this.syncAfterScroll,
@@ -134,7 +139,7 @@ class MessageScrollerController {
     }
     this.pendingScrollFrame = window.requestAnimationFrame(() => {
       this.pendingScrollFrame = null;
-      if (this.flushPendingScrollToMessage()) this.capturePrependRestore();
+      this.flushPendingScrollToMessage();
     });
   };
 
@@ -146,9 +151,10 @@ class MessageScrollerController {
   private readonly setViewportElement = (element: HTMLDivElement | null): void => {
     this.viewportRef.current = element;
     if (!element) return;
+    this.lastScrollTop = element.scrollTop;
     this.syncAttributes(this.stateStore.getSnapshot());
     // 子内容的布局可能先于视口 ref 就绪，此时在视口挂载后补做初始定位。
-    if (this.applyDefaultScrollPosition()) this.capturePrependRestore();
+    if (this.applyDefaultScrollPosition()) this.reading.capture();
   };
 
   private readonly setContentElement = (element: HTMLDivElement | null): void => {
@@ -156,34 +162,54 @@ class MessageScrollerController {
     if (!element) {
       this.itemCount = 0;
       this.firstItem = null;
-      this.prependRestore = null;
+      this.reading.clear();
     }
   };
 
-  private readonly setSpacerElement = (element: HTMLDivElement | null): void => {
-    this.spacer = element;
-    this.spacerGap = geom.getRowGap(element?.parentElement ?? null);
-    if (!element) this.spacerHeight = 0;
-  };
-
-  private readonly userScrollIntent = (): void => {
+  private readonly userScrollIntent = (towardEnd = false): void => {
+    if (towardEnd && this.mode === "following-bottom") return;
     if (this.mode !== "free-scrolling") {
       this.streamingTurn = null;
       this.mode = "free-scrolling";
+      this.reading.capture();
+    }
+    const viewport = this.viewportRef.current;
+    // 已在底部时向下滚不产生 scroll 事件，但仍应恢复对新内容的跟随。
+    if (
+      towardEnd &&
+      viewport &&
+      viewport.scrollTop >= geom.getMaxScrollTop(viewport) - geom.SCROLL_EPSILON
+    ) {
+      this.commitScrollState("end");
     }
   };
 
-  private readonly syncAfterScroll = (): void => {
-    this.commitScrollState();
+  private readonly pauseForReading = (preferred?: HTMLElement, keepVisible?: boolean): void => {
+    this.mode = "settling-jump";
+    this.streamingTurn = null;
+    this.reading.capture(preferred, keepVisible);
+  };
+
+  /** 同步原生滚动；布局补偿或尺寸收缩触发的回退不作为阅读方向。 */
+  private readonly syncAfterScroll = (): MessageScrollerButtonDirection | null => {
+    const viewport = this.viewportRef.current;
+    if (!viewport) return null;
+    const change = geom.detectScrollDirection(viewport, this.lastScrollTop);
+    if (change === "clamped") this.restoreReadingPosition();
+    const direction = change === "clamped" ? null : change;
+    this.lastScrollTop = Math.max(0, viewport.scrollTop);
+    if (this.mode !== "anchored-to-message") this.reading.trimSpacer();
+    this.commitScrollState(direction);
     this.visibility.scheduleSync();
-    this.capturePrependRestore();
+    if (direction) this.reading.capture();
+    return direction;
   };
 
   private readonly scrollToStart = ({
     behavior = "auto",
   }: MessageScrollerScrollOptions = {}): boolean => {
     if (!this.viewportRef.current) return false;
-    this.setSpacerHeight(0);
+    this.reading.resizeSpacer(0);
     this.streamingTurn = null;
     this.mode = "free-scrolling";
     this.setScrollTop(0, { behavior });
@@ -196,7 +222,7 @@ class MessageScrollerController {
   }: MessageScrollerScrollOptions = {}): boolean => {
     const viewport = this.viewportRef.current;
     if (!viewport) return false;
-    this.setSpacerHeight(0);
+    this.reading.resizeSpacer(0);
     this.streamingTurn = null;
     this.mode = this.options.autoScroll ? "following-bottom" : "free-scrolling";
     this.setScrollTop(geom.getMaxScrollTop(viewport), { autoscrolling: true, behavior });
@@ -224,21 +250,22 @@ class MessageScrollerController {
     return false;
   };
 
-  private readonly handleContentChange = (): void => {
+  private readonly handleContentChange = (prepended = false): void => {
     if (!this.content) return;
-    const items = geom.getContentItems(this.content, this.spacer);
+    const items = geom.getContentItems(this.content, this.reading.spacerElement);
     const previousCount = this.itemCount;
     const previousFirst = this.firstItem;
     this.itemCount = items.length;
     this.firstItem = items[0] ?? null;
-    this.reconcileContentChange(items, previousCount, previousFirst);
-    this.capturePrependRestore();
+    this.reconcileContentChange(items, previousCount, previousFirst, prepended);
+    if (!this.reading.hasAnchors()) this.reading.capture();
   };
 
   private reconcileContentChange(
     items: readonly HTMLElement[],
     previousCount: number,
     previousFirst: HTMLElement | null,
+    prepended: boolean,
   ): void {
     if (this.flushPendingScrollToMessage()) {
       geom.markAnchorsHandled(items, this.handledAnchors);
@@ -258,13 +285,22 @@ class MessageScrollerController {
       this.visibility.scheduleSync();
       return;
     }
-    if (
-      this.preserveScrollOnPrependRef.current &&
-      geom.didPrependContent(items, previousFirst, this.prependRestore)
-    ) {
-      geom.markAnchorsHandled(items, this.handledAnchors);
-      this.restorePrependScroll();
-      return;
+    const isPrepend = prepended || this.reading.didPrepend(items, previousFirst);
+    if (isPrepend && this.preserveScrollOnPrependRef.current) {
+      geom.markLeadingAnchorsHandled(items, this.handledAnchors);
+      // 罕见同帧前插兼有尾部新发消息时，继续交由下方新锚点逻辑定位。
+      if (geom.findTrailingUnhandledAnchors(items, this.handledAnchors).length === 0) {
+        // 贴底态下（含首屏不足一屏自动补拉与续写补页）直接贴底，避免产生多余底部留白并维持自动跟随。
+        if (this.mode === "following-bottom" && this.options.autoScroll) {
+          this.scrollToEnd({ behavior: "auto" });
+          return;
+        }
+        if (this.reanchorToAnchoredMessage()) return;
+        this.restoreScrollAnchor(true);
+        this.scheduleStateCommit();
+        this.visibility.scheduleSync();
+        return;
+      }
     }
 
     const newAnchors = geom.findTrailingUnhandledAnchors(items, this.handledAnchors);
@@ -288,7 +324,7 @@ class MessageScrollerController {
       !this.streamingTurn.isConnected
     ) {
       this.streamingTurn = null;
-      this.setSpacerHeight(0);
+      this.reading.resizeSpacer(0);
       if (this.options.autoScroll) {
         this.scrollToEnd({ behavior: "auto" });
         return;
@@ -302,6 +338,7 @@ class MessageScrollerController {
     if (this.mode === "following-bottom" && this.options.autoScroll) {
       this.scrollToEnd({ behavior: "auto" });
     } else {
+      if (!isPrepend) this.restoreReadingPosition();
       this.commitScrollState();
       this.visibility.scheduleSync();
     }
@@ -312,13 +349,9 @@ class MessageScrollerController {
       this.scrollToEnd({ behavior: "auto" });
       return;
     }
-    const previousSpacerHeight = this.spacerHeight;
-    if (this.reanchorToAnchoredMessage()) {
-      if (this.options.autoScroll && previousSpacerHeight > 0 && this.spacerHeight === 0) {
-        this.scrollToEnd({ behavior: "auto" });
-      }
-      return;
-    }
+    if (this.reanchorToAnchoredMessage()) return;
+    this.restoreReadingPosition();
+    this.reading.trimSpacer();
     this.scheduleStateCommit();
     this.visibility.scheduleSync();
   };
@@ -331,24 +364,27 @@ class MessageScrollerController {
     );
   }
 
-  private commitScrollState(): void {
+  private commitScrollState(direction: MessageScrollerButtonDirection | null = null): void {
     const raw = geom.computeScrollable({
       content: this.content,
       scrollEdgeThreshold: this.options.scrollEdgeThreshold,
-      spacer: this.spacer,
+      spacer: this.reading.spacerElement,
       viewport: this.viewportRef.current,
     });
-    const top = this.viewportRef.current?.scrollTop ?? 0;
-    const movedUp = top < this.lastScrollTop - geom.SCROLL_EPSILON;
-    this.lastScrollTop = top;
+    // 短内容的顶部和底部可重叠；上翻与布局校正不能重新开启贴底跟随。
     if (
       this.options.autoScroll &&
       !raw.end &&
-      this.mode !== "settling-jump" &&
-      this.mode !== "anchored-to-message"
+      this.mode === "free-scrolling" &&
+      direction === "end"
     ) {
       this.mode = "following-bottom";
-    } else if (this.mode === "following-bottom" && raw.end && movedUp && !this.autoscrolling) {
+    } else if (
+      this.mode === "following-bottom" &&
+      raw.end &&
+      direction === "start" &&
+      !this.autoscrolling
+    ) {
       this.mode = "free-scrolling";
     }
     const snapshot = this.mode === "following-bottom" ? { ...raw, end: false } : raw;
@@ -382,16 +418,6 @@ class MessageScrollerController {
     }
   }
 
-  private setSpacerHeight(height: number): void {
-    if (!this.spacer) return;
-    const clamped = Math.max(0, Math.ceil(height));
-    if (this.spacerHeight === clamped) return;
-    this.spacerHeight = clamped;
-    this.spacer.hidden = clamped === 0;
-    this.spacer.style.height = `${clamped}px`;
-    this.spacer.style.marginTop = clamped > 0 ? `${-this.spacerGap}px` : "";
-  }
-
   private setScrollTop(
     target: number,
     {
@@ -404,11 +430,18 @@ class MessageScrollerController {
     const clamped = Math.max(0, target);
     if (Math.abs(viewport.scrollTop - clamped) <= geom.SCROLL_EPSILON) {
       viewport.scrollTop = clamped;
+      this.lastScrollTop = viewport.scrollTop;
+      this.reading.capture();
       this.commitScrollState();
       return;
     }
     if (autoscrolling) this.setAutoscrolling(true);
     viewport.scrollTo({ top: clamped, behavior });
+    if (behavior === "smooth") this.reading.clear();
+    else {
+      this.lastScrollTop = viewport.scrollTop;
+      this.reading.capture();
+    }
     this.scheduleStateCommit();
   }
 
@@ -432,28 +465,25 @@ class MessageScrollerController {
       align,
       element,
       scrollMargin: keepPreviousPeek ? margin + this.options.scrollPreviousItemPeek : margin,
-      spacer: this.spacer,
+      spacer: this.reading.spacerElement,
       viewport,
     });
     const spacerHeight = geom.computeSpacerHeight({
       content: this.content,
       scrollTop: targetTop,
-      spacer: this.spacer,
+      spacer: this.reading.spacerElement,
       viewport,
     });
-    this.setSpacerHeight(spacerHeight);
+    this.reading.resizeSpacer(spacerHeight);
     this.mode = keepPreviousPeek ? "anchored-to-message" : "settling-jump";
     this.streamingTurn = keepPreviousPeek ? element : null;
-    this.setScrollTop(targetTop, { behavior });
-    this.prependRestore = {
-      element,
-      viewportTop: geom.getViewportTop(element, viewport),
-      index: geom.getContentItems(this.content, this.spacer).indexOf(element),
-    };
+    // 依赖尾部留白的定位必须同步完成，否则动画中间帧会把尚未用到的留白回收。
+    this.setScrollTop(targetTop, { behavior: spacerHeight > 0 ? "auto" : behavior });
     this.visibility.scheduleSync();
     return true;
   }
 
+  /** 留白用尽时恢复贴底跟随；绘制前保位和延迟尺寸处理共用这一状态切换。 */
   private reanchorToAnchoredMessage(): boolean {
     if (
       !this.streamingTurn ||
@@ -462,7 +492,14 @@ class MessageScrollerController {
     ) {
       return false;
     }
-    return this.scrollToElement(this.streamingTurn, { align: "start" }, { keepPreviousPeek: true });
+    const previousSpacerHeight = this.reading.spacerHeight;
+    if (!this.scrollToElement(this.streamingTurn, { align: "start" }, { keepPreviousPeek: true })) {
+      return false;
+    }
+    if (this.options.autoScroll && previousSpacerHeight > 0 && this.reading.spacerHeight === 0) {
+      this.scrollToEnd({ behavior: "auto" });
+    }
+    return true;
   }
 
   private flushPendingScrollToMessage(): boolean {
@@ -475,20 +512,20 @@ class MessageScrollerController {
     return true;
   }
 
-  private capturePrependRestore(): void {
-    this.prependRestore = geom.capturePrependRestoreState(
-      this.content,
-      this.spacer,
-      this.viewportRef.current,
-    );
-  }
+  private readonly restoreReadingPosition = (): void => {
+    if (this.mode === "anchored-to-message") {
+      this.reanchorToAnchoredMessage();
+      return;
+    }
+    if (this.mode === "free-scrolling" || this.mode === "settling-jump") this.restoreScrollAnchor();
+  };
 
-  private restorePrependScroll(): boolean {
-    if (!geom.applyPrependRestoreOffset(this.prependRestore, this.viewportRef.current))
-      return false;
+  private restoreScrollAnchor(refresh = false): void {
+    const viewport = this.viewportRef.current;
+    if (!viewport || !this.reading.restore(refresh)) return;
+    this.lastScrollTop = viewport.scrollTop;
     this.scheduleStateCommit();
     this.visibility.scheduleSync();
-    return true;
   }
 
   private applyDefaultScrollPosition(): boolean {
@@ -497,7 +534,7 @@ class MessageScrollerController {
     const action = geom.resolveDefaultScrollAction({
       position,
       content: this.content,
-      spacer: this.spacer,
+      spacer: this.reading.spacerElement,
       viewport: this.viewportRef.current,
     });
     const applied =
@@ -510,48 +547,4 @@ class MessageScrollerController {
     this.markDefaultScrollApplied();
     return true;
   }
-}
-
-/**
- * 为 `MessageScrollerProvider` 创建并同步单会话滚动控制器实例。
- *
- * @param options 自动跟随、初始滚动位置、边缘阈值与锚点留白配置。
- * @returns 稳定的上下文值及条目注册回调。
- */
-export function useScrollerController({
-  autoScroll = false,
-  defaultScrollPosition = "end",
-  scrollEdgeThreshold = geom.DEFAULT_SCROLL_EDGE_THRESHOLD,
-  scrollPreviousItemPeek = geom.DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK,
-  scrollMargin = geom.DEFAULT_SCROLL_MARGIN,
-}: Partial<ControllerOptions>): {
-  context: ScrollerContextValue;
-  registerMessage: RegisterMessage;
-} {
-  const options: ControllerOptions = {
-    autoScroll,
-    defaultScrollPosition,
-    scrollEdgeThreshold,
-    scrollPreviousItemPeek,
-    scrollMargin,
-  };
-  const controllerRef = React.useRef<MessageScrollerController | null>(null);
-  controllerRef.current ??= new MessageScrollerController(options);
-  const controller = controllerRef.current;
-  controller.updateOptions(options);
-
-  React.useLayoutEffect(() => {
-    controller.syncDefaultScrollPosition();
-  }, [controller, defaultScrollPosition]);
-
-  React.useLayoutEffect(() => {
-    controller.syncAutoScroll();
-  }, [autoScroll, controller]);
-
-  React.useEffect(() => () => controller.dispose(), [controller]);
-
-  return {
-    context: controller.context,
-    registerMessage: controller.registerMessage,
-  };
 }

@@ -2,10 +2,13 @@
 
 import * as React from "react";
 
-import { useScrollerController } from "./message-scroller-controller";
+import { MessageScrollerController } from "./message-scroller-controller";
 import {
   assignRef,
   composeRefs,
+  DEFAULT_SCROLL_EDGE_THRESHOLD,
+  DEFAULT_SCROLL_MARGIN,
+  DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK,
   type MessageScrollerButtonDirection,
   type MessageScrollerDefaultScrollPosition,
   type MessageScrollerScrollAlign,
@@ -37,10 +40,14 @@ export interface MessageScrollerProviderProps {
 export type MessageScrollerProps = React.ComponentProps<"div">;
 
 export type MessageScrollerViewportProps = React.ComponentProps<"div"> & {
+  /** 报告滚动方向，含边缘的滚轮和按键输入，不含布局保位。 */
+  onScrollDirection?: (direction: MessageScrollerButtonDirection) => void;
   preserveScrollOnPrepend?: boolean;
 };
 
 export type MessageScrollerContentProps = React.ComponentProps<"div"> & {
+  /** 仅已提交的顶部前插递增该版本，以便在浏览器绘制前恢复位置。 */
+  prependVersion?: number;
   spacerClassName?: string;
 };
 
@@ -107,20 +114,26 @@ function usePendingDefaultScroll(): boolean {
 }
 
 /**
- * 读取对话滚动控制方法，用于跳转指定消息或恢复跟随底部。
+ * 读取对话滚动控制方法。阅读保位可指定条目内的元素，收起该条目时可要求其顶部留在视口内。
  *
- * @returns 滚动到顶部、底部或指定条目的命令集合。
+ * @returns 跳转、暂停跟随及恢复阅读锚点的命令集合。
  * @throws 当在 `MessageScrollerProvider` 之外调用时抛出错误。
  */
-export function useMessageScroller(): {
-  scrollToEnd: (options?: MessageScrollerScrollOptions) => boolean;
-  scrollToMessage: (messageId: string, options?: MessageScrollerScrollOptions) => boolean;
-  scrollToStart: (options?: MessageScrollerScrollOptions) => boolean;
-} {
-  const { scrollToEnd, scrollToMessage, scrollToStart } = useScrollerContext();
+export function useMessageScroller(): Pick<
+  ScrollerContextValue,
+  "pauseForReading" | "restoreReadingPosition" | "scrollToEnd" | "scrollToMessage" | "scrollToStart"
+> {
+  const { pauseForReading, restoreReadingPosition, scrollToEnd, scrollToMessage, scrollToStart } =
+    useScrollerContext();
   return React.useMemo(
-    () => ({ scrollToEnd, scrollToMessage, scrollToStart }),
-    [scrollToEnd, scrollToMessage, scrollToStart],
+    () => ({
+      pauseForReading,
+      restoreReadingPosition,
+      scrollToEnd,
+      scrollToMessage,
+      scrollToStart,
+    }),
+    [pauseForReading, restoreReadingPosition, scrollToEnd, scrollToMessage, scrollToStart],
   );
 }
 
@@ -162,20 +175,30 @@ function Provider({
   autoScroll = false,
   children,
   defaultScrollPosition = "end",
-  scrollEdgeThreshold,
-  scrollPreviousItemPeek,
-  scrollMargin,
+  scrollEdgeThreshold = DEFAULT_SCROLL_EDGE_THRESHOLD,
+  scrollPreviousItemPeek = DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK,
+  scrollMargin = DEFAULT_SCROLL_MARGIN,
 }: MessageScrollerProviderProps) {
-  const { context, registerMessage } = useScrollerController({
+  const options = {
     autoScroll,
     defaultScrollPosition,
-    ...(scrollEdgeThreshold !== undefined ? { scrollEdgeThreshold } : {}),
-    ...(scrollPreviousItemPeek !== undefined ? { scrollPreviousItemPeek } : {}),
-    ...(scrollMargin !== undefined ? { scrollMargin } : {}),
-  });
+    scrollEdgeThreshold,
+    scrollPreviousItemPeek,
+    scrollMargin,
+  };
+  const [controller] = React.useState(() => new MessageScrollerController(options));
+  controller.updateOptions(options);
+  React.useLayoutEffect(() => {
+    controller.syncDefaultScrollPosition();
+  }, [controller, defaultScrollPosition]);
+  React.useLayoutEffect(() => {
+    controller.syncAutoScroll();
+  }, [autoScroll, controller]);
+  React.useEffect(() => () => controller.dispose(), [controller]);
+
   return (
-    <ScrollerContext.Provider value={context}>
-      <RegisterMessageContext.Provider value={registerMessage}>
+    <ScrollerContext.Provider value={controller.context}>
+      <RegisterMessageContext.Provider value={controller.registerMessage}>
         {children}
       </RegisterMessageContext.Provider>
     </ScrollerContext.Provider>
@@ -200,6 +223,7 @@ function Viewport({
   children,
   onKeyDown,
   onScroll,
+  onScrollDirection,
   onTouchMove,
   onWheel,
   preserveScrollOnPrepend = true,
@@ -245,11 +269,15 @@ function Viewport({
       aria-label={ariaLabel ?? "Messages"}
       tabIndex={tabIndex ?? 0}
       onScroll={(event) => {
-        syncAfterScroll();
+        const direction = syncAfterScroll();
+        if (direction) onScrollDirection?.(direction);
         onScroll?.(event);
       }}
       onWheel={(event) => {
-        userScrollIntent();
+        if (!event.ctrlKey && event.deltaY !== 0) {
+          userScrollIntent(event.deltaY > 0);
+          onScrollDirection?.(event.deltaY < 0 ? "start" : "end");
+        }
         onWheel?.(event);
       }}
       onTouchMove={(event) => {
@@ -257,7 +285,15 @@ function Viewport({
         onTouchMove?.(event);
       }}
       onKeyDown={(event) => {
-        if (SCROLL_INTENT_KEYS.has(event.key)) userScrollIntent();
+        if (event.target === event.currentTarget && SCROLL_INTENT_KEYS.has(event.key)) {
+          const towardStart =
+            event.key === "ArrowUp" ||
+            event.key === "PageUp" ||
+            event.key === "Home" ||
+            (event.key === " " && event.shiftKey);
+          userScrollIntent(!towardStart);
+          onScrollDirection?.(towardStart ? "start" : "end");
+        }
         onKeyDown?.(event);
       }}
       {...props}
@@ -272,14 +308,21 @@ function Viewport({
 function Content({
   "aria-relevant": ariaRelevant,
   children,
+  prependVersion,
   ref,
   role,
   spacerClassName,
   ...props
 }: MessageScrollerContentProps) {
-  const { handleContentChange, handleResize, setContentElement, setSpacerElement } =
-    useScrollerContext();
+  const {
+    handleContentChange,
+    handleResize,
+    restoreReadingPosition,
+    setContentElement,
+    setSpacerElement,
+  } = useScrollerContext();
   const localRef = React.useRef<HTMLDivElement | null>(null);
+  const previousPrepend = React.useRef(prependVersion);
   const mergedRef = React.useCallback(
     (node: HTMLDivElement | null) => {
       localRef.current = node;
@@ -292,20 +335,22 @@ function Content({
   React.useLayoutEffect(() => {
     const content = localRef.current;
     if (!content) return;
-    handleContentChange();
+    const prepended = (prependVersion ?? 0) > (previousPrepend.current ?? 0);
+    previousPrepend.current = prependVersion;
+    handleContentChange(prepended);
     if (typeof MutationObserver === "undefined") return;
-    const observer = new MutationObserver(() => {
-      handleContentChange();
-    });
+    const observer = new MutationObserver(() => handleContentChange());
     observer.observe(content, { childList: true });
     return () => observer.disconnect();
-  }, [handleContentChange]);
+  }, [handleContentChange, prependVersion]);
 
   React.useEffect(() => {
     const content = localRef.current;
     if (!content || typeof ResizeObserver === "undefined") return;
     let frame = 0;
     const observer = new ResizeObserver(() => {
+      // 占位条目换成正文时在绘制前保位；流式跟随和边缘状态仍在下一帧合并处理。
+      restoreReadingPosition();
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(handleResize);
     });
@@ -314,7 +359,7 @@ function Content({
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [handleResize]);
+  }, [handleResize, restoreReadingPosition]);
 
   return (
     <div

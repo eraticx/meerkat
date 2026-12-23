@@ -58,7 +58,7 @@ interface SessionMessagesProps {
   readonly isLoading: boolean;
   readonly hasOlderHistory: boolean;
   readonly isLoadingHistory: boolean;
-  readonly onLoadHistory: () => Promise<void>;
+  readonly onLoadHistory: SessionWorkspace["loadHistory"];
   readonly isActive: boolean;
   readonly isMutating: boolean;
   readonly isContinuing: boolean;
@@ -84,7 +84,7 @@ interface SessionMessagesProps {
 }
 
 const EMPTY_PLAN_EXECUTIONS: readonly PlanExecutionDetails[] = [];
-const AUTO_LOAD_HISTORY_TOP_THRESHOLD = 128;
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 /** 为每个独立会话视口管理滚动状态；空白会话原地创建时沿用同一键避免重挂载闪烁。 */
 export function SessionMessages(props: SessionMessagesProps) {
@@ -147,9 +147,7 @@ function SessionMessageList({
 }: SessionMessagesProps) {
   useLocaleStore((state) => state.locale);
   const viewport = useRef<HTMLDivElement | null>(null);
-  const transcript = useRef<HTMLDivElement | null>(null);
-  const previousScrollTop = useRef(0);
-  const loadingHistory = useRef(false);
+  const historyPrependVersion = workspace.view?.historyPrependVersion ?? 0;
   const [groupChoices, setGroupChoices] = useState<ToolGroupChoices>({});
   const [detailChoices, setDetailChoices] = useState<Readonly<Record<string, boolean>>>({});
   const choiceOrder = useRef(0);
@@ -178,22 +176,6 @@ function SessionMessageList({
     isActive,
     isContinuing,
   });
-  const loadHistory = useEventCallback(async () => {
-    if (loadingHistory.current || isLoadingHistory || !hasOlderHistory) return;
-    loadingHistory.current = true;
-    try {
-      await onLoadHistory();
-    } finally {
-      loadingHistory.current = false;
-    }
-  });
-  useContinuationHistory({
-    branch,
-    isActive,
-    hasOlderHistory,
-    isLoadingHistory,
-    onLoadHistory: loadHistory,
-  });
   // 运行提示独立于消息类型，覆盖工具结束到下一轮模型首个输出之间的空档。
   const syncingReply =
     !workspace.error && Boolean(workspace.view?.historyStale || workspace.view?.pendingLeafId);
@@ -210,23 +192,28 @@ function SessionMessageList({
     !optimisticMessages.length,
   );
   const showLoading = (isLoading && !optimisticMessages.length) || awaitingInitialHydration;
-  const latestUserRowId =
-    streamingItems.findLast((item) => item.kind === "message" && item.message.role === "user")
-      ?.id ??
-    historyItems.findLast((item) => item.kind === "message" && item.message.role === "user")?.id;
   const {
+    loadHistory,
+    loadHistoryNearTop,
     pauseForReading,
-    markScrollIntent,
-    recordScroll,
     resumeLatest,
     jumpToMessage: scrollToConversationMessage,
     onUserMessageToggle: handleUserMessageToggle,
     onUserMessageResize: handleUserMessageResize,
   } = useConversationScroll({
     viewport,
-    content: transcript,
-    latestUserId: latestUserRowId,
     ready: !showLoading,
+    hasOlderHistory,
+    isLoadingHistory,
+    onLoadHistory,
+  });
+  const loadContinuationHistory = useCallback(() => loadHistory({ maxPages: 1 }), [loadHistory]);
+  useContinuationHistory({
+    branch,
+    isActive,
+    hasOlderHistory,
+    isLoadingHistory,
+    onLoadHistory: loadContinuationHistory,
   });
 
   const { renderWindow, attachViewport, pinnedHistoryIds } = useConversationRenderWindow(
@@ -241,21 +228,6 @@ function SessionMessageList({
     },
     [renderWindow, scrollToConversationMessage],
   );
-
-  /** 顶部分页只负责请求，位置保留由 Scroller 的历史前插行为统一处理。 */
-  const loadHistoryNearTop = useCallback(() => {
-    const element = viewport.current;
-    if (!element || !hasOlderHistory || isLoadingHistory) return;
-    if (element.scrollTop <= AUTO_LOAD_HISTORY_TOP_THRESHOLD) void loadHistory();
-  }, [hasOlderHistory, isLoadingHistory, loadHistory]);
-
-  const handleScroll = useCallback(() => {
-    const element = viewport.current;
-    if (!element) return;
-    recordScroll();
-    if (element.scrollTop < previousScrollTop.current) loadHistoryNearTop();
-    previousScrollTop.current = element.scrollTop;
-  }, [loadHistoryNearTop, recordScroll]);
 
   const chooseGroup = useCallback((toolIds: readonly string[], expanded: boolean) => {
     const choice = { expanded, order: ++choiceOrder.current };
@@ -421,29 +393,26 @@ function SessionMessageList({
       <MessageScrollerViewport
         ref={attachViewport}
         aria-label={t("对话消息")}
-        onScroll={handleScroll}
-        onPointerDownCapture={pauseForReading}
+        className="relative"
+        onPointerDownCapture={() => pauseForReading()}
         onKeyDownCapture={(event) => {
-          if (
-            ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
-          )
-            markScrollIntent();
-          else pauseForReading();
+          if (!SCROLL_KEYS.has(event.key)) pauseForReading();
         }}
-        onTouchMove={markScrollIntent}
-        onWheel={(event) => {
-          markScrollIntent();
-          if (event.deltaY < 0) loadHistoryNearTop();
+        onScrollDirection={(direction) => {
+          if (direction === "start") loadHistoryNearTop();
         }}
       >
-        {/* 提示置于条目容器外，避免固定首行遮蔽 Scroller 对历史前插的识别。 */}
+        {/* 提示占用消息区已有的上内边距，不另增滚动高度；最后一页移除提示也不移位。 */}
         {hasOlderHistory ? (
-          <div className="flex justify-center py-3 text-xs text-muted-foreground" role="status">
+          <div
+            className="pointer-events-none absolute inset-x-0 top-2 text-center text-xs text-muted-foreground"
+            role="status"
+          >
             {isLoadingHistory ? "正在加载…" : "向上滚动加载更早的消息"}
           </div>
         ) : null}
         <MessageScrollerContent
-          ref={transcript}
+          prependVersion={historyPrependVersion}
           className="gap-0 py-8"
           aria-busy={showGenerating || syncingReply}
         >

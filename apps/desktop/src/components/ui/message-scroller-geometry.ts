@@ -36,18 +36,14 @@ export interface PendingScrollRequest {
   options: MessageScrollerScrollOptions | undefined;
 }
 
-export interface PrependRestoreState {
-  element: HTMLElement;
-  viewportTop: number;
-  index: number;
-}
-
 export interface ScrollerContextValue {
-  handleContentChange: () => void;
+  handleContentChange: (prepended?: boolean) => void;
   handleResize: () => void;
   observeVisibility: () => void;
+  pauseForReading: (preferred?: HTMLElement, keepVisible?: boolean) => void;
   pendingDefaultScrollStore: ExternalStore<boolean>;
   preserveScrollOnPrependRef: React.RefObject<boolean>;
+  restoreReadingPosition: () => void;
   scrollToEnd: (options?: MessageScrollerScrollOptions) => boolean;
   scrollToMessage: (messageId: string, options?: MessageScrollerScrollOptions) => boolean;
   scrollToStart: (options?: MessageScrollerScrollOptions) => boolean;
@@ -56,9 +52,9 @@ export interface ScrollerContextValue {
   setSpacerElement: (element: HTMLDivElement | null) => void;
   setViewportElement: (element: HTMLDivElement | null) => void;
   stateStore: ExternalStore<MessageScrollerScrollable>;
-  syncAfterScroll: () => void;
+  syncAfterScroll: () => MessageScrollerButtonDirection | null;
   unobserveVisibility: () => void;
-  userScrollIntent: () => void;
+  userScrollIntent: (towardEnd?: boolean) => void;
   viewportRef: React.RefObject<HTMLDivElement | null>;
   visibilityStore: ExternalStore<MessageScrollerVisibilityState>;
 }
@@ -135,7 +131,7 @@ export function composeRefs<T>(...refs: Array<React.Ref<T> | undefined>): React.
   };
 }
 
-function parsePixels(value: string | null | undefined): number {
+export function parsePixels(value: string | null | undefined): number {
   if (!value) return 0;
   const parsed = Number.parseFloat(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -147,12 +143,6 @@ function getPadding(element: Element): { start: number; end: number } {
     start: parsePixels(style.paddingBlockStart || style.paddingTop),
     end: parsePixels(style.paddingBlockEnd || style.paddingBottom),
   };
-}
-
-export function getRowGap(element: Element | null): number {
-  if (!element) return 0;
-  const style = window.getComputedStyle(element);
-  return parsePixels(style.rowGap === "normal" ? style.gap : style.rowGap);
 }
 
 /** 返回内容容器内除底部 spacer 外的全部条目元素。 */
@@ -194,6 +184,18 @@ export function measureContentHeight({
 
 export function getMaxScrollTop(viewport: HTMLElement): number {
   return Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+}
+
+/** 高度收缩钳制的回退不是上翻；由控制器尝试恢复旧锚点。 */
+export function detectScrollDirection(
+  viewport: HTMLElement,
+  previousTop: number,
+): MessageScrollerButtonDirection | "clamped" | null {
+  const top = Math.max(0, viewport.scrollTop);
+  const delta = top - previousTop;
+  if (Math.abs(delta) <= SCROLL_EPSILON) return null;
+  if (delta > 0) return "end";
+  return top >= getMaxScrollTop(viewport) - SCROLL_EPSILON ? "clamped" : "start";
 }
 
 export function computeScrollable({
@@ -313,19 +315,6 @@ export function findLastAnchor(items: readonly HTMLElement[]): HTMLElement | nul
   return null;
 }
 
-export function findFirstVisibleItem(
-  items: readonly HTMLElement[],
-  viewport: HTMLElement,
-): HTMLElement | null {
-  const bounds = viewport.getBoundingClientRect();
-  for (const item of items) {
-    if (!item.dataset["messageId"]) continue;
-    const rect = item.getBoundingClientRect();
-    if (rect.bottom > bounds.top && rect.top < bounds.bottom) return item;
-  }
-  return null;
-}
-
 /** 为视口和根节点同步 data-scrollable / data-autoscrolling 状态属性。 */
 export function applyScrollableAttributes(
   elements: readonly (HTMLElement | null)[],
@@ -364,50 +353,6 @@ export function resolveDefaultScrollAction({
     : { kind: "anchor", element: lastAnchor };
 }
 
-/** 捕获当前首个可见条目的视口偏移与索引，供后续历史前插恢复阅读位置。 */
-export function capturePrependRestoreState(
-  content: HTMLElement | null,
-  spacer: HTMLElement | null,
-  viewport: HTMLElement | null,
-): PrependRestoreState | null {
-  if (!content || !viewport) return null;
-  const items = getContentItems(content, spacer);
-  const firstVisible = findFirstVisibleItem(items, viewport);
-  return firstVisible
-    ? {
-        element: firstVisible,
-        viewportTop: getViewportTop(firstVisible, viewport),
-        index: items.indexOf(firstVisible),
-      }
-    : null;
-}
-
-/** 按前插前记录的锚点视口偏移补偿 scrollTop，返回是否发生有效回补。 */
-export function applyPrependRestoreOffset(
-  saved: PrependRestoreState | null,
-  viewport: HTMLElement | null,
-): boolean {
-  if (!saved || !viewport || !saved.element.isConnected) return false;
-  const delta = getViewportTop(saved.element, viewport) - saved.viewportTop;
-  if (Math.abs(delta) <= SCROLL_EPSILON) return false;
-  viewport.scrollTop += delta;
-  saved.viewportTop = getViewportTop(saved.element, viewport);
-  return true;
-}
-
-/** 判断内容变化是否属于顶部历史前插；即使原首条元素被合并替换，仍可借助保位锚点索引识别。 */
-export function didPrependContent(
-  items: readonly HTMLElement[],
-  previousFirst: HTMLElement | null,
-  prependRestore: PrependRestoreState | null,
-): boolean {
-  const previousFirstIndex = previousFirst ? items.indexOf(previousFirst) : -1;
-  if (previousFirstIndex > 0) return true;
-  if (previousFirstIndex !== -1 || !prependRestore || prependRestore.index < 0) return false;
-  if (!prependRestore.element.isConnected) return false;
-  return items.indexOf(prependRestore.element) > prependRestore.index;
-}
-
 /** 将当前全部锚点登记为已处理，避免历史条目在后续 DOM 替换时再次触发锚定跳转。 */
 export function markAnchorsHandled(
   items: readonly HTMLElement[],
@@ -415,6 +360,30 @@ export function markAnchorsHandled(
 ): void {
   for (const item of items) {
     if (item.dataset["scrollAnchor"] === "true") {
+      handled.add(item);
+    }
+  }
+}
+
+/**
+ * 仅将位于最后已知锚点之前的锚点登记为已处理，避免前插与尾部新发消息同帧提交时吞掉新回合锚定。
+ */
+export function markLeadingAnchorsHandled(
+  items: readonly HTMLElement[],
+  handled: WeakSet<HTMLElement>,
+): void {
+  let lastHandledAnchorIndex = -1;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item && item.dataset["scrollAnchor"] === "true" && handled.has(item)) {
+      lastHandledAnchorIndex = index;
+      break;
+    }
+  }
+  const end = lastHandledAnchorIndex >= 0 ? lastHandledAnchorIndex : items.length;
+  for (let index = 0; index < end; index += 1) {
+    const item = items[index];
+    if (item && item.dataset["scrollAnchor"] === "true") {
       handled.add(item);
     }
   }

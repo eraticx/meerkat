@@ -69,6 +69,8 @@ export interface SessionView extends SessionUiState, SessionRuntimeViewState, Se
   readonly historyLeafId: string | null;
   /** First identity of the last history page; exact tool-body fetches may load older entries independently. */
   readonly historyEntryId: string | null;
+  /** 只在接受更早历史页时递增；快照替换不应触发滚动前插保位。 */
+  readonly historyPrependVersion: number;
   readonly leadingContinuation: LeadingContinuation | null;
   readonly leafId: string | null;
   readonly streamingMessage: PiAssistantMessage | null;
@@ -156,7 +158,10 @@ export const useSessionStore = create<SessionState>()((set) => ({
       if (!view || view.historyCursor !== cursor) return state;
       const branch = buildSessionBranch(view.entries, view.leafId);
       const boundary = view.entries.find((entry) => entry.id === view.historyEntryId);
+      const first = page.entries[0];
       if (
+        !first ||
+        page.nextCursor === cursor ||
         !page.leafId ||
         page.leafId !== view.historyLeafId ||
         !branch.some(({ id }) => id === page.leafId) ||
@@ -171,7 +176,8 @@ export const useSessionStore = create<SessionState>()((set) => ({
           [sessionId]: {
             ...view,
             historyCursor: page.nextCursor,
-            historyEntryId: page.entries[0]?.id ?? view.historyEntryId,
+            historyEntryId: first.id,
+            historyPrependVersion: view.historyPrependVersion + 1,
             leadingContinuation: page.leadingContinuation,
             entries,
             imageRequests: mergeImageRequests(view.imageRequests, page.imageRequests ?? []),

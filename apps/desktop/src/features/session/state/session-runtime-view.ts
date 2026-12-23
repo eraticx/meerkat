@@ -113,6 +113,7 @@ export function viewFromSnapshot(
     historyCursor: merged.historyCursor,
     historyLeafId: merged.historyLeafId,
     historyEntryId: merged.historyEntryId,
+    historyPrependVersion: previous?.historyPrependVersion ?? 0,
     leadingContinuation: merged.leadingContinuation,
     leafId: merged.leafId,
     streamingMessage: snapshot.streamingMessage,
