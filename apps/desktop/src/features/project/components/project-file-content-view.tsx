@@ -22,6 +22,7 @@ export function ProjectFileContentView({
   navigationId = "",
   missingFileMessage,
   active = true,
+  onFileLinkClick,
 }: {
   readonly projectId: string | null;
   readonly worktreePath: string | null;
@@ -34,6 +35,7 @@ export function ProjectFileContentView({
   readonly missingFileMessage?: string;
   /** Suspends reads when its containing Tab is hidden. */
   readonly active?: boolean;
+  readonly onFileLinkClick?: (target: string) => boolean;
 }) {
   useLocaleStore((state) => state.locale);
   const [preview, setPreview] = useState<ProjectFilePreview | null>(null);
@@ -106,9 +108,18 @@ export function ProjectFileContentView({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-4 text-sm" data-locale-skip>
+    <div
+      className="min-h-0 flex-1 overflow-auto bg-card p-6 text-sm dark:bg-background"
+      data-locale-skip
+    >
       {/\.(md|markdown|mdown|mkd)$/i.test(preview.path) ? (
-        <MarkdownContent text={preview.content} />
+        <div className="mx-auto max-w-3xl">
+          <MarkdownContent
+            text={preview.content}
+            variant="document"
+            {...(onFileLinkClick ? { onFileLinkClick } : {})}
+          />
+        </div>
       ) : (
         <pre className="font-mono text-xs leading-6">{preview.content}</pre>
       )}

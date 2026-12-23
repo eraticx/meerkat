@@ -31,6 +31,7 @@ import { useTerminalWorkspace } from "@/features/terminal/terminal-workspace";
 import { isLocalFileLinkTarget } from "@/lib/local-file-link";
 import { resolveProjectFileLink } from "@/features/project/lib/project-file-link";
 import { t } from "@/lib/i18n";
+import { useEventCallback } from "@/hooks/use-event-callback";
 import { useUiStore } from "@/features/session/state/ui-store";
 
 interface ChatPageProps {
@@ -139,8 +140,8 @@ export function ChatPage({ workspace }: ChatPageProps) {
     void workspace.removeProject(id);
   };
 
-  /** Opens only local Markdown targets; validation failures also consume the browser navigation. */
-  const openFileLink = (target: string): boolean => {
+  /** 在当前工作区打开 Markdown 文件链接；无效的本地目标同样阻止浏览器导航。 */
+  const openFileLink = useEventCallback((target: string, sourcePath?: string): boolean => {
     if (!isLocalFileLinkTarget(target)) return false;
     const project = rightContext.project;
     if (!project) {
@@ -148,7 +149,7 @@ export function ChatPage({ workspace }: ChatPageProps) {
       return true;
     }
     const rootPath = workspace.worktreePath ?? project.rootPath;
-    const link = resolveProjectFileLink(target, rootPath, project.additionalRootPaths);
+    const link = resolveProjectFileLink(target, rootPath, project.additionalRootPaths, sourcePath);
     if (!link) {
       workspace.setError(t("文件链接无效或不在当前项目目录内。"));
       return true;
@@ -163,7 +164,7 @@ export function ChatPage({ workspace }: ChatPageProps) {
       navigationId: crypto.randomUUID(),
     });
     return true;
-  };
+  });
 
   const lastExtensionError = view?.extensionErrors.at(-1);
   const lastExtensionNotice = view?.extensionNotices.at(-1);
@@ -387,7 +388,11 @@ export function ChatPage({ workspace }: ChatPageProps) {
               onReset={() => useUiStore.getState().resetRightPanelWidth()}
             />
           ) : null}
-          <RightWorkspace controller={rightWorkspace} context={rightContext} width={panelWidth} />
+          <RightWorkspace
+            controller={rightWorkspace}
+            context={{ ...rightContext, onOpenFileLink: openFileLink }}
+            width={panelWidth}
+          />
         </div>
         {terminal && <TerminalPanel workspace={terminal} />}
       </div>

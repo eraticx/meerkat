@@ -44,6 +44,8 @@ export interface RightWorkspaceContext {
   readonly worktreePath: string | null;
   readonly sessionId: string | null;
   readonly isRunning: boolean;
+  /** 消费项目文件链接（含校验失败）；文件预览可同时提供相对链接的来源路径。 */
+  readonly onOpenFileLink?: (target: string, sourcePath?: string) => boolean;
   readonly planning: {
     readonly plans: readonly SessionPlan[];
     readonly executions: readonly PlanExecutionDetails[];

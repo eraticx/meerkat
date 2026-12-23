@@ -9,6 +9,7 @@ import { ResponseReviewSidebar } from "@/features/project/components/response-re
 import { ProjectFileBrowser } from "@/features/project/components/project-file-browser";
 import { ProjectFileContentView } from "@/features/project/components/project-file-content-view";
 import { browserPathName } from "@/features/project/hooks/use-project-file-browser";
+import { useEventCallback } from "@/hooks/use-event-callback";
 import { t, useTranslation } from "@/lib/i18n";
 import type { RightTabPageProps, RightTabRequest } from "./types";
 
@@ -42,6 +43,7 @@ export function FilesTabPage({ context, active, setTitle }: RightTabPageProps) {
 /** Keeps file ownership fixed while new open requests update only the source location. */
 export function FileTabPage({
   request,
+  context,
   active,
   setTitle,
 }: RightTabPageProps & { readonly request: Extract<RightTabRequest, { kind: "file" }> }) {
@@ -51,6 +53,9 @@ export function FileTabPage({
     ? request.path
     : `${request.rootPath.replace(/[\\/]+$/, "")}/${request.path}`;
   useEffect(() => setTitle(name), [name, setTitle]);
+  const openFileLink = useEventCallback(
+    (target: string) => context.onOpenFileLink?.(target, request.path) ?? false,
+  );
   return (
     <>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
@@ -66,6 +71,7 @@ export function FileTabPage({
         line={request.line}
         navigationId={request.navigationId}
         active={active}
+        {...(context.onOpenFileLink ? { onFileLinkClick: openFileLink } : {})}
       />
     </>
   );
@@ -104,6 +110,7 @@ export function PlanTabPage({
   onClose,
   onComplete,
   registerCloseGuard,
+  setTitle,
 }: RightTabPageProps & { readonly request: Extract<RightTabRequest, { kind: "plan" }> }) {
   const planning = context.planning;
   const plan = planning.plans.find((item) => item.id === request.planId);
@@ -117,6 +124,8 @@ export function PlanTabPage({
       disabled={planning.disabled}
       quoteDisabled={planning.quoteDisabled}
       onAddQuote={planning.onAddQuote}
+      {...(context.onOpenFileLink ? { onFileLinkClick: context.onOpenFileLink } : {})}
+      onTitleChange={setTitle}
       onSave={planning.onSave}
       onExecute={planning.onExecute}
       onClose={onClose}

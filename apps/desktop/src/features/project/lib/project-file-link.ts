@@ -6,16 +6,24 @@ import { parseLocalFileLink, type LocalFileLink } from "@/lib/local-file-link";
  * @param target - Relative path, absolute local path, or file URL with optional source location.
  * @param projectRootPath - Primary root, replaced by the Session's worktree when present.
  * @param additionalRootPaths - Other approved roots, referenced by absolute paths in the preview API.
+ * @param sourcePath - Optional preview path; resolve relative destinations from its directory rather than the primary root.
  * @returns Normalized preview path and line, or null for invalid, external or unavailable targets.
  */
 export function resolveProjectFileLink(
   target: string,
   projectRootPath: string | null,
   additionalRootPaths: readonly string[] = [],
+  sourcePath?: string,
 ): LocalFileLink | null {
   const link = parseLocalFileLink(target);
-  if (!link) return null;
-  const path = resolveProjectFilePath(link.path, projectRootPath, additionalRootPaths);
+  if (!link?.path) return null;
+  let destination = link.path;
+  if (sourcePath !== undefined && !isAbsolutePath(destination)) {
+    const source = resolveProjectFilePath(sourcePath, projectRootPath, additionalRootPaths);
+    if (!source) return null;
+    destination = source.slice(0, source.lastIndexOf("/") + 1) + destination;
+  }
+  const path = resolveProjectFilePath(destination, projectRootPath, additionalRootPaths);
   return path ? { path, line: link.line } : null;
 }
 
