@@ -11,11 +11,11 @@ import {
   type Session,
 } from "@meerkat/protocol";
 
-import { resolveInitialModel, resolveModelThinkingLevels } from "./session-model-selection";
+import { resolveInitialModel, resolveModelThinkingSettings } from "./session-model-selection";
 
 const STORAGE_KEY = "meerkat.chat.last-session-settings";
 
-/** 最近使用的会话控制项；null 思考强度表示采用模型默认值。 */
+/** 最近使用的会话控制项；null 表示没有可沿用的思考等级。 */
 interface LastSessionSettings {
   readonly modelSelection: LastUsedModel | null;
   readonly permissionMode: PermissionMode;
@@ -48,12 +48,35 @@ function readLastSessionSettings(): LastSessionSettings {
 }
 
 /**
- * 保存当前权限、模型和思考强度，供新建会话及下一次启动使用。
- * @param session 当前历史会话；null 表示空白会话，沿用最近设置。
- * @returns 控制项、状态更新函数及模型可用性校验函数；无效选择回退到可用模型及默认强度。
+ * 记住会话控件，并将草稿的显式思考选择和所选模型的默认等级分开。
+ * @param session 当前已保存会话；null 表示空白会话。
+ * @param providers 当前模型配置，用于决定可选和默认等级。
+ * @returns 已显示的控件、创建时的显式等级以及选择和校验方法。
  */
-export function useLastSessionSettings(session: Session | null) {
+export function useLastSessionSettings(
+  session: Session | null,
+  providers: readonly ModelProvider[],
+) {
   const [settings, setSettings] = useState(readLastSessionSettings);
+  const [draftThinking, setDraftThinking] = useState<{
+    readonly model: LastUsedModel;
+    readonly level: PiThinkingLevel;
+  } | null>(null);
+  const { modelSelection, thinkingLevel } = settings;
+  const { thinkingLevels, defaultThinkingLevel } = resolveModelThinkingSettings(
+    providers,
+    modelSelection,
+  );
+  const draftOverride =
+    draftThinking &&
+    draftThinking.model.providerId === modelSelection?.providerId &&
+    draftThinking.model.modelId === modelSelection?.modelId &&
+    thinkingLevels.includes(draftThinking.level)
+      ? draftThinking.level
+      : null;
+  // 有模型默认值时，不把其他会话的实际等级当作新会话的显式选择。
+  const initialThinkingLevel =
+    draftOverride ?? (defaultThinkingLevel === undefined ? thinkingLevel : null);
 
   useEffect(() => {
     if (!session) return;
@@ -71,6 +94,7 @@ export function useLastSessionSettings(session: Session | null) {
   }, [settings]);
 
   const setModelSelection = useCallback((modelSelection: LastUsedModel | null) => {
+    setDraftThinking(null);
     setSettings((current) => ({ ...current, modelSelection }));
   }, []);
   const setPermissionMode = useCallback((permissionMode: PermissionMode) => {
@@ -79,6 +103,10 @@ export function useLastSessionSettings(session: Session | null) {
   const setThinkingLevel = useCallback((thinkingLevel: PiThinkingLevel | null) => {
     setSettings((current) => ({ ...current, thinkingLevel }));
   }, []);
+  const setDraftThinkingLevel = (level: PiThinkingLevel) => {
+    if (modelSelection) setDraftThinking({ model: modelSelection, level });
+    if (defaultThinkingLevel === undefined) setThinkingLevel(level);
+  };
 
   // 配置加载后才校验模型和强度；重新加载时使用当前选择，避免覆盖较新的设置。
   const validateModelSelection = useCallback(
@@ -91,7 +119,7 @@ export function useLastSessionSettings(session: Session | null) {
         const sameModel =
           modelSelection?.providerId === current.modelSelection?.providerId &&
           modelSelection?.modelId === current.modelSelection?.modelId;
-        const thinkingLevels = resolveModelThinkingLevels(providers, modelSelection);
+        const { thinkingLevels } = resolveModelThinkingSettings(providers, modelSelection);
         return {
           ...current,
           modelSelection,
@@ -107,9 +135,14 @@ export function useLastSessionSettings(session: Session | null) {
 
   return {
     ...settings,
+    thinkingLevel: session ? thinkingLevel : (initialThinkingLevel ?? defaultThinkingLevel ?? null),
+    thinkingLevels,
+    initialThinkingLevel,
     setModelSelection,
     setPermissionMode,
     setThinkingLevel,
+    setDraftThinkingLevel,
+    resetDraftThinking: () => setDraftThinking(null),
     validateModelSelection,
   };
 }

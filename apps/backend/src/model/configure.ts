@@ -72,8 +72,8 @@ export class ModelProviderTypeMismatchError extends InvalidModelProviderConfigur
 /** Signals that a provider's standard model endpoint could not be queried safely. */
 export class ModelProviderDiscoveryFailedError extends Error {}
 
-/** Pi-native model registration resolved from one enabled Meerkat configuration. */
-export interface ResolvedSessionModel {
+/** Pi-native registration and optional Session default from one enabled Meerkat configuration. */
+export interface ResolvedSessionModel extends Pick<ModelProviderModel, "defaultThinkingLevel"> {
   readonly providerId: string;
   readonly modelId: string;
   readonly model: Model<Api>;
@@ -543,6 +543,7 @@ export class ModelProviderService {
         id: modelId,
         name: configured.label,
       },
+      defaultThinkingLevel: configured.defaultThinkingLevel,
       streamSimple: adapter.streamSimple,
       ...(adapter.apiKey ? { apiKey: adapter.apiKey } : {}),
       capabilities: [

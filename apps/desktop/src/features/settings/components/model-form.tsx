@@ -15,6 +15,7 @@ import {
   modelProviderEndpointTypes,
   modelThinkingLevelsSchema,
   modelThinkingModeSchema,
+  piThinkingLevelSchema,
 } from "@meerkat/protocol";
 
 import { Button } from "@/components/ui/button";
@@ -146,6 +147,7 @@ function EndpointModelForm({
     }
     if (activeCatalog.modelType !== "chat") return;
     const thinkingLevels = modelThinkingLevelsSchema.parse(formData.getAll("thinkingLevels"));
+    const rawDefaultLevel = formData.get("defaultThinkingLevel");
     const rawMode = formData.get("thinkingMode");
     const thinkingMode = rawMode ? modelThinkingModeSchema.parse(rawMode) : undefined;
     const contextLength = String(formData.get("contextLength") ?? "");
@@ -158,6 +160,7 @@ function EndpointModelForm({
         .map(({ value }) => value),
       parameters: readModelParameterValues(formData, activeCatalog.customParameterSchema),
       thinkingLevels,
+      defaultThinkingLevel: rawDefaultLevel ? piThinkingLevelSchema.parse(rawDefaultLevel) : null,
       ...(thinkingMode ? { thinkingMode } : {}),
     });
   };

@@ -51,14 +51,26 @@ export function resolveInitialModel(
   return provider && model ? { providerId: provider.id, modelId: model.id } : null;
 }
 
-/** Returns the saved model controls, hiding the menu when no enabled thinking level is configured. */
-export function resolveModelThinkingLevels(
+/**
+ * Resolves a selected chat model’s thinking controls and configured default.
+ * @param providers - Current provider configurations.
+ * @param selection - The selected configured model, or null before selection.
+ * @returns A default if configured, and menu levels only when reasoning can be enabled.
+ */
+export function resolveModelThinkingSettings(
   providers: readonly ModelProvider[],
   selection: LastUsedModel | null,
-): readonly PiThinkingLevel[] {
+): {
+  readonly thinkingLevels: readonly PiThinkingLevel[];
+  readonly defaultThinkingLevel: PiThinkingLevel | undefined;
+} {
   const provider = providers.find(
     ({ id, type }) => id === selection?.providerId && type === "chat",
   );
-  const levels = provider?.models.find(({ id }) => id === selection?.modelId)?.thinkingLevels ?? [];
-  return levels.some((level) => level !== "off") ? levels : [];
+  const model = provider?.models.find(({ id }) => id === selection?.modelId);
+  const levels = model?.thinkingLevels ?? [];
+  return {
+    thinkingLevels: levels.some((level) => level !== "off") ? levels : [],
+    defaultThinkingLevel: model?.defaultThinkingLevel,
+  };
 }

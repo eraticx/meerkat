@@ -97,6 +97,7 @@
   "contextLength": 128000,
   "capabilities": ["vision", "tools"],
   "thinkingLevels": ["off", "low", "medium", "high"],
+  "defaultThinkingLevel": "medium",
   "parameters": { "maxOutputTokens": 4096 },
   "enabled": true
 }
@@ -104,11 +105,13 @@
 
 `thinkingLevels` 决定可选择的思考等级，空数组表示关闭该菜单；Anthropic 可额外提交 `thinkingMode: "adaptive" | "budget"`。模型卡和思考预填依所选端点读取，切换端点后应重新填写适用参数。自动压缩要求当前模型配置明确提供 `contextLength`；自定义模型未填写时不会自动压缩，适配器用于请求的通用上下文默认值不视为已配置长度，手动压缩仍然可用。
 
+`defaultThinkingLevel` 仅适用于聊天模型，对应「可用思考等级」下方的「默认思考等级」。它必须是模型保存的可用等级之一；`"off"` 表示明确关闭思考，`null` 表示清除模型默认值。更新时省略该字段，会保留同一模型仍可用的默认值；删除对应可用等级会同时清除默认值。未设置时，模型响应省略此字段。应用时机和覆盖规则见 [Session API](sessions.md)。
+
 全局“模型设置 → 长会话压缩”控制自动压缩触发比例，默认 80%，允许整数 50%–95%。Backend 按当前模型的显式上下文长度换算 Pi `reserveTokens`；已加载会话在下一次压缩判断时采用新比例，不中断当前回复或已经开始的压缩。Pi 的压缩启用设置与近期上下文保留量继续生效，不增加摘要专属输出上限。接口见[长会话压缩设置](session-compaction-settings.md)。
 
 目录模型提交 `source: "catalog"`、`endpointType`、`cardId` 和可选参数、思考设置、启用状态；Backend 按该端点的模型卡校验。自定义模型按相同端点的 `customParameterSchema` 校验。
 
-仅 `openai-response` 端点支持 `parameters.reasoningSummary`，对应新增或编辑模型时「可用思考等级」下方的「推理摘要」。`"off"`（关闭，缺省值）不向上游发送 `reasoning.summary`，不改变推理强度；`"auto"`（自动）沿用 Pi 为启用推理的请求发送 `reasoning.summary: "auto"` 的行为。未配置该参数的旧模型也按关闭处理。设置只影响后续请求，不修改已保存的摘要；兼容端点主动返回的推理内容仍按原规则展示。
+仅 `openai-response` 端点支持 `parameters.reasoningSummary`，对应新增或编辑模型时的「推理摘要」。`"off"`（关闭，缺省值）不向上游发送 `reasoning.summary`，不改变推理强度；`"auto"`（自动）沿用 Pi 为启用推理的请求发送 `reasoning.summary: "auto"` 的行为。未配置该参数的旧模型也按关闭处理。设置只影响后续请求，不修改已保存的摘要；兼容端点主动返回的推理内容仍按原规则展示。
 
 OpenAI 图片模型可手动填写服务商提供的模型 ID，也可从已获取的上游 ID 中选择。以下请求添加 GPT Image 2.6 Flare，画布尺寸自动继承模型预设。
 

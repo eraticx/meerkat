@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { ModelEndpointType, ModelThinkingMetadata, PiThinkingLevel } from "@meerkat/protocol";
+import type {
+  ModelEndpointType,
+  ModelProviderModel,
+  ModelThinkingMetadata,
+  PiThinkingLevel,
+} from "@meerkat/protocol";
 import { piThinkingLevelSchema } from "@meerkat/protocol";
 import { getModelThinkingMetadata } from "@/lib/api/model-providers";
 import { t, useLocaleStore } from "@/lib/i18n";
@@ -15,10 +20,12 @@ const levelLabels: Record<PiThinkingLevel, string> = {
   max: "最大",
 };
 
+type ModelThinkingValues = ModelThinkingMetadata & Pick<ModelProviderModel, "defaultThinkingLevel">;
+
 /**
- * Prefills thinking controls once per model, preserving edits across endpoint changes.
+ * Prefills available levels once per model and lets the user set a default from those levels.
  * @param props - Keyed model target, saved controls, model protocol and save/loading state.
- * @returns Hidden values for all selected levels; unknown models stay manually editable.
+ * @returns Form fields for the enabled levels, optional default and endpoint-specific mode.
  */
 export function ModelThinkingFields({
   providerId,
@@ -31,15 +38,15 @@ export function ModelThinkingFields({
   readonly providerId: string;
   readonly endpointType: ModelEndpointType;
   readonly modelId: string;
-  readonly saved: ModelThinkingMetadata | undefined;
+  readonly saved: ModelThinkingValues | undefined;
   readonly disabled: boolean;
   readonly onLoadingChange: (loading: boolean) => void;
 }) {
   useLocaleStore((state) => state.locale);
-  const [values, setValues] = useState<ModelThinkingMetadata>(saved ?? { thinkingLevels: [] });
+  const [values, setValues] = useState<ModelThinkingValues>(saved ?? { thinkingLevels: [] });
   const [error, setError] = useState(false);
   const initialized = useRef(saved !== undefined);
-  const { thinkingLevels } = values;
+  const { thinkingLevels, defaultThinkingLevel } = values;
 
   useEffect(() => {
     if (initialized.current || !modelId.trim()) {
@@ -79,6 +86,10 @@ export function ModelThinkingFields({
       thinkingLevels: piThinkingLevelSchema.options.filter((candidate) =>
         candidate === level ? checked : current.thinkingLevels.includes(candidate),
       ),
+      defaultThinkingLevel:
+        !checked && level === current.defaultThinkingLevel
+          ? undefined
+          : current.defaultThinkingLevel,
     }));
   };
 
@@ -86,7 +97,7 @@ export function ModelThinkingFields({
     <fieldset className="space-y-2" disabled={disabled}>
       <legend className="text-sm">{t("可用思考等级")}</legend>
       {error ? (
-        <p className="text-xs text-destructive">{t("无法读取默认思考等级，请手动选择。")}</p>
+        <p className="text-xs text-destructive">{t("无法读取可用思考等级，请手动选择。")}</p>
       ) : null}
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {piThinkingLevelSchema.options.map((level) => (
@@ -105,6 +116,30 @@ export function ModelThinkingFields({
       {thinkingLevels.map((level) => (
         <input key={level} type="hidden" name="thinkingLevels" value={level} />
       ))}
+      <label className="mt-4 grid gap-1.5 text-sm">
+        <span>{t("默认思考等级")}</span>
+        <select
+          name="defaultThinkingLevel"
+          value={defaultThinkingLevel ?? ""}
+          disabled={thinkingLevels.length === 0}
+          className="h-9 w-full rounded-md border bg-background px-3 text-sm disabled:opacity-60"
+          onChange={(event) => {
+            initialized.current = true;
+            const value = event.currentTarget.value;
+            setValues((current) => ({
+              ...current,
+              defaultThinkingLevel: current.thinkingLevels.find((level) => level === value),
+            }));
+          }}
+        >
+          <option value="">{t("使用应用默认值")}</option>
+          {thinkingLevels.map((level) => (
+            <option key={level} value={level}>
+              {t(levelLabels[level])}
+            </option>
+          ))}
+        </select>
+      </label>
       {endpointType === "anthropic" ? (
         <label className="grid gap-1.5 text-sm">
           <span>{t("思考模式")}</span>
@@ -117,8 +152,8 @@ export function ModelThinkingFields({
               initialized.current = true;
               const mode = event.currentTarget.value;
               setValues((current) => ({
-                thinkingLevels: current.thinkingLevels,
-                ...(mode === "adaptive" || mode === "budget" ? { thinkingMode: mode } : {}),
+                ...current,
+                thinkingMode: mode === "adaptive" || mode === "budget" ? mode : undefined,
               }));
             }}
           >

@@ -101,6 +101,9 @@ export function toModelProviderModels(
       ...(model.outputLength ? { outputLength: model.outputLength } : {}),
       capabilities: [...model.capabilities, ...(reasoning ? ["reasoning" as const] : [])],
       thinkingLevels: model.thinkingLevels,
+      ...(model.defaultThinkingLevel !== undefined
+        ? { defaultThinkingLevel: model.defaultThinkingLevel }
+        : {}),
       ...(model.thinkingMode ? { thinkingMode: model.thinkingMode } : {}),
       parameters: model.parameters,
       ...(model.endpointType === "openai-images"
@@ -126,9 +129,9 @@ export function toModelProviderModels(
  *
  * @param provider - The shared connection and selected media adapters.
  * @param request - Validated model values with an explicit or derived endpoint.
- * @param currentModel - Existing model whose omitted enabled/parameter values may be preserved.
+ * @param currentModel - Existing model whose omitted settings may be preserved.
  * @returns A normalized model snapshot accepted by the v1 config schema.
- * @throws {InvalidStoredModelConfigurationError} When a card or parameter is invalid.
+ * @throws {InvalidStoredModelConfigurationError} When a card, parameter or default level is invalid.
  */
 export function toStoredModel(
   provider: Pick<StoredProvider, "credential" | "imageProvider">,
@@ -158,6 +161,7 @@ export function toStoredModel(
       request.contextLength ||
       request.capabilities?.length ||
       request.thinkingLevels?.length ||
+      request.defaultThinkingLevel !== undefined ||
       request.thinkingMode ||
       Object.keys(request.parameters ?? {}).length
     ) {
@@ -289,10 +293,20 @@ export function toStoredModel(
       ...(thinkingLevels ? { thinkingLevels } : {}),
       ...(thinkingMode ? { thinkingMode } : {}),
     });
+    const defaultThinkingLevel =
+      request.defaultThinkingLevel === undefined && sameTarget
+        ? currentModel?.defaultThinkingLevel
+        : request.defaultThinkingLevel;
+    const hasValidDefault =
+      defaultThinkingLevel != null && thinking.thinkingLevels.includes(defaultThinkingLevel);
+    if (request.defaultThinkingLevel != null && !hasValidDefault) {
+      throw new InvalidStoredModelConfigurationError("默认思考等级必须是模型的可用思考等级。");
+    }
     const values = {
       endpointType: providerType,
       ...copyResolvedConfiguration(resolved),
       thinkingLevels: [...thinking.thinkingLevels],
+      ...(hasValidDefault ? { defaultThinkingLevel } : {}),
       ...(thinking.thinkingMode ? { thinkingMode: thinking.thinkingMode } : {}),
       enabled: request.enabled ?? currentModel?.enabled ?? true,
     };
@@ -349,7 +363,13 @@ function copyResolvedConfiguration(
   resolved: ReturnType<typeof resolveCustomModelConfiguration>,
 ): Omit<
   StoredModel,
-  "source" | "cardId" | "enabled" | "thinkingLevels" | "thinkingMode" | "endpointType"
+  | "source"
+  | "cardId"
+  | "enabled"
+  | "thinkingLevels"
+  | "defaultThinkingLevel"
+  | "thinkingMode"
+  | "endpointType"
 > {
   return {
     modelId: resolved.modelId,

@@ -4,6 +4,8 @@ import {
   modelParameterValuesSchema,
   modelThinkingLevelsSchema,
   modelThinkingModeSchema,
+  piThinkingLevelSchema,
+  isChatModelEndpoint,
   compactUuidSchema,
   configuredModelIdSchema,
   createModelProviderRequestSchema,
@@ -81,6 +83,7 @@ const modelShape = {
   outputLength: z.number().int().min(1).optional(),
   capabilities: z.array(modelConfigurationCapabilitySchema).max(2).default([]),
   thinkingLevels: modelThinkingLevelsSchema,
+  defaultThinkingLevel: piThinkingLevelSchema.optional(),
   thinkingMode: modelThinkingModeSchema.optional(),
   parameters: modelParameterValuesSchema.default({}),
   imageCapabilities: imageCapabilitiesSchema.optional(),
@@ -102,6 +105,17 @@ const configuredModelSchema = z
     z.object({ source: z.literal("custom"), ...modelShape }).strict(),
   ])
   .superRefine((model, context) => {
+    if (
+      model.defaultThinkingLevel !== undefined &&
+      (!isChatModelEndpoint(model.endpointType) ||
+        !model.thinkingLevels.includes(model.defaultThinkingLevel))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["defaultThinkingLevel"],
+        message: "默认思考等级必须是聊天模型的可用思考等级。",
+      });
+    }
     if (model.endpointType === "openai-images" && !model.imageCapabilities) {
       context.addIssue({
         code: "custom",

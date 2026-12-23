@@ -1,9 +1,11 @@
 /** Copy for Pi-prefilled model thinking settings. */
 export const modelThinkingMessages = {
   可用思考等级: { en: "Available thinking levels", "zh-CN": "可用思考等级" },
-  "无法读取默认思考等级，请手动选择。": {
-    en: "Could not load default thinking levels. Select them manually.",
-    "zh-CN": "无法读取默认思考等级，请手动选择。",
+  默认思考等级: { en: "Default thinking level", "zh-CN": "默认思考等级" },
+  使用应用默认值: { en: "Use app default", "zh-CN": "使用应用默认值" },
+  "无法读取可用思考等级，请手动选择。": {
+    en: "Could not load available thinking levels. Select them manually.",
+    "zh-CN": "无法读取可用思考等级，请手动选择。",
   },
   思考模式: { en: "Thinking mode", "zh-CN": "思考模式" },
   请选择思考模式: { en: "Select a thinking mode", "zh-CN": "请选择思考模式" },

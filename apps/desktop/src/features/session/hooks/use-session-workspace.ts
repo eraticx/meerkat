@@ -25,7 +25,7 @@ import { listModelProviders } from "@/lib/api/model-providers";
 import { listProjects } from "@/features/project/api/projects";
 import { useSessionStore } from "@/features/session/state/session-store";
 import { chatWorkspaceErrorMessage } from "@/lib/api/chat-workspace-errors";
-import { availableSessionModels, resolveModelThinkingLevels } from "./session-model-selection";
+import { availableSessionModels } from "./session-model-selection";
 import { useLastProject } from "@/features/project/hooks/use-last-project";
 import { useLastSessionSettings } from "./use-last-session-settings";
 import { useSessionWorktree } from "./use-session-worktree";
@@ -85,11 +85,15 @@ export function useSessionWorkspace(isActive: boolean) {
     modelSelection,
     permissionMode,
     thinkingLevel,
+    thinkingLevels,
+    initialThinkingLevel,
     setModelSelection,
     setPermissionMode,
     setThinkingLevel,
+    setDraftThinkingLevel,
+    resetDraftThinking,
     validateModelSelection,
-  } = useLastSessionSettings(selectedSession);
+  } = useLastSessionSettings(selectedSession, modelProviders);
   const { projectId, setProjectId, validateProject } = useLastProject();
   const [agentId, setAgentId] = useState<string | null>(null);
   const [navigationEpoch, setNavigationEpoch] = useState(0);
@@ -135,7 +139,6 @@ export function useSessionWorkspace(isActive: boolean) {
     clearQuotes,
   } = useResponseQuotes(selectedSessionId, isMutating);
   const availableModels = useMemo(() => availableSessionModels(modelProviders), [modelProviders]);
-  const thinkingLevels = resolveModelThinkingLevels(modelProviders, modelSelection);
 
   const { connect, disconnect, refreshSnapshot } = useSessionEventStream({
     isActive,
@@ -246,11 +249,12 @@ export function useSessionWorkspace(isActive: boolean) {
     navigationToken.current += 1;
     setNavigationEpoch(navigationToken.current);
     setPromotedSession(null);
+    resetDraftThinking();
     clearQuotes();
     messageEditing.cancelEditingMessage();
   };
 
-  /** 在指定项目中新建空白会话，沿用最近使用的权限、模型和思考强度。 */
+  /** 新建空白会话，沿用最近的权限和模型；模型设置了默认强度时优先采用它。 */
   const newSession = (nextProjectId: string | null = null) => {
     resetNavigation();
     selectSession(null);
@@ -271,13 +275,14 @@ export function useSessionWorkspace(isActive: boolean) {
             agentId,
             permissionMode,
             mode: planning.mode,
-            ...(thinkingLevel === null ? {} : { thinkingLevel }),
+            ...(initialThinkingLevel === null ? {} : { thinkingLevel: initialThinkingLevel }),
           }
         : null,
       { value: navigationToken.current, current: () => navigationToken.current },
       connect,
       (sessionId) => {
         setPromotedSession({ epoch: navigationToken.current, sessionId });
+        resetDraftThinking();
         moveToSession(sessionId);
         movePendingMessagesToSession(sessionId);
       },
@@ -387,8 +392,13 @@ export function useSessionWorkspace(isActive: boolean) {
     }
   };
 
-  /** Switches the model and reads Pi's resulting thinking state; drafts leave the level at default. */
+  /** 切换到不同模型时采用新模型的默认等级，已保存会话以 Backend 结果为准。 */
   const changeModel = async (selection: LastUsedModel): Promise<void> => {
+    if (
+      selection.providerId === modelSelection?.providerId &&
+      selection.modelId === modelSelection.modelId
+    )
+      return;
     const previousSelection = modelSelection;
     const previousThinkingLevel = thinkingLevel;
     // 立即更新前端状态，提供即时 UI 反馈
@@ -410,11 +420,11 @@ export function useSessionWorkspace(isActive: boolean) {
     }
   };
 
-  /** Applies an explicit choice and then displays the level Pi actually persisted. */
+  /** 覆盖当前草稿的默认等级，或保存并读回已创建会话的实际等级。 */
   const changeThinking = async (level: PiThinkingLevel): Promise<void> => {
+    if (!selectedSessionId) return setDraftThinkingLevel(level);
     const previousThinkingLevel = thinkingLevel;
     setThinkingLevel(level);
-    if (!selectedSessionId) return;
     setIsMutating(true);
     try {
       await setSessionThinkingLevel(selectedSessionId, { level });

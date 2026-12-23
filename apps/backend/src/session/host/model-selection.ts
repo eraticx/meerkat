@@ -41,5 +41,5 @@ export async function resolveRuntimeModel(
   if (requested) return requested;
   const stored = resolvePersistedSessionModel(manager);
   const resolved = stored ? await models.resolve(stored.provider, stored.modelId) : null;
-  return resolved ?? models.resolveDefault();
+  return resolved?.model ?? models.resolveDefault();
 }

@@ -125,10 +125,15 @@ export class SessionService {
     });
   }
 
-  /** 新建会话只接受聊天模型；图片模型由每条图片请求冻结。 */
+  /**
+   * 新建聊天会话；未显式选择思考等级时采用所选模型的默认值。
+   * @param request - 模型、工作目录和可选会话级思考等级。
+   * @returns Pi 保存了初始选择的会话；模型不可用时抛出 SessionModelNotFoundError。
+   */
   public async createSession(request: CreateSessionRequest): Promise<Session> {
-    const model = await this.models.resolve(request.providerId, request.modelId);
-    if (!model) throw new SessionModelNotFoundError();
+    const selection = await this.models.resolve(request.providerId, request.modelId);
+    if (!selection) throw new SessionModelNotFoundError();
+    const thinkingLevel = request.thinkingLevel ?? selection.defaultThinkingLevel;
     const agent = request.agentId
       ? this.agents.getAgent(request.agentId)
       : this.agents.getDefaultAgent();
@@ -155,8 +160,8 @@ export class SessionService {
     });
     try {
       const host = await this.registry.create(manager, metadata, {
-        initialModel: model,
-        ...(request.thinkingLevel ? { initialThinkingLevel: request.thinkingLevel } : {}),
+        initialModel: selection.model,
+        ...(thinkingLevel !== undefined ? { initialThinkingLevel: thinkingLevel } : {}),
       });
       const entries = manager.getEntries();
       if (

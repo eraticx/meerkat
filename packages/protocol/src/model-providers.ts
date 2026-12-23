@@ -16,6 +16,7 @@ import {
   imageQualitySchema,
   imageResolutionSchema,
 } from "./image-output.js";
+import { piThinkingLevelSchema } from "./pi-wire-common.js";
 import { compactUuidSchema, shortHexIdSchema } from "./uuid.js";
 import {
   videoModelPresetSchema,
@@ -145,6 +146,8 @@ export const modelProviderModelSchema = z
     outputLength: z.number().int().min(1).optional(),
     capabilities: z.array(modelCapabilitySchema).max(3),
     thinkingLevels: modelThinkingLevelsSchema,
+    /** 聊天模型可选的默认等级；未设置时省略。 */
+    defaultThinkingLevel: piThinkingLevelSchema.optional(),
     thinkingMode: modelThinkingModeSchema.optional(),
     parameters: modelParameterValuesSchema,
     /** 当前配置允许的图片操作。旧配置失去全部有效能力时返回空数组。 */
@@ -354,6 +357,8 @@ const modelMutationBaseShape = {
   /** 视频模型可沿用原端点或兼容默认值，其他模型须显式指定。 */
   endpointType: modelEndpointTypeSchema.optional(),
   thinkingLevels: modelThinkingLevelsSchema.optional(),
+  /** 默认等级必须可用；省略保留同一模型仍有效的设置，null 清除。 */
+  defaultThinkingLevel: piThinkingLevelSchema.nullable().optional(),
   thinkingMode: modelThinkingModeSchema.optional(),
   parameters: modelParameterValuesSchema.optional(),
   /** 图片操作能力，省略时沿用同一模型的声明或采用适配器默认值。 */

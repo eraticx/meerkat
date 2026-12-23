@@ -8,7 +8,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { createToolExecutionService, type AgentPermissionContext } from "@meerkat/tool-execution";
-import type { PiThinkingLevel } from "@meerkat/protocol";
+import { piThinkingLevelSchema, type PiThinkingLevel } from "@meerkat/protocol";
 import { agentAllowsToolCapability, toolsForAgent } from "../../agent/tool-policy.js";
 import { createAuthorizationExtension } from "../tools/authorization.js";
 import { SessionToolCalls } from "../tools/tool-call-identity.js";
@@ -207,12 +207,19 @@ export async function createHostRuntime(
     },
   });
   const model = await resolveRuntimeModel(config.model, manager, config.host.models);
+  // Pi does not restore thinking for a Session with settings Entries but no messages.
+  const thinkingLevel =
+    config.thinkingLevel ??
+    piThinkingLevelSchema.safeParse(
+      manager.getBranch().findLast((entry) => entry.type === "thinking_level_change")
+        ?.thinkingLevel,
+    ).data;
   const created = await createAgentSessionFromServices({
     services,
     sessionManager: manager,
     ...(input.sessionStartEvent ? { sessionStartEvent: input.sessionStartEvent } : {}),
     ...(model ? { model } : {}),
-    ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
+    ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     // A public allowlist restricts built-ins while keeping MCP eligible for native tool search.
     tools: [
       ...customTools.filter((tool) => tool.name !== "generate_image").map((tool) => tool.name),

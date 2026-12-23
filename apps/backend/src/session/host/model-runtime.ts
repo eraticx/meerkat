@@ -34,12 +34,23 @@ export class SessionModelRuntime {
     return new SessionModelRuntime(runtime, models);
   }
 
-  /** Resolves one enabled Meerkat model and makes it callable through Pi. */
-  public async resolve(providerId: string, modelId: string): Promise<Model<Api> | null> {
+  /**
+   * Registers one enabled Meerkat model for Session use.
+   * @param providerId - Configured provider ID.
+   * @param modelId - Configured model ID under that provider.
+   * @returns Pi model and its configured default level, or null when unavailable.
+   */
+  public async resolve(
+    providerId: string,
+    modelId: string,
+  ): Promise<Pick<ResolvedSessionModel, "model" | "defaultThinkingLevel"> | null> {
     const resolved = await this.models.selectSessionModel(providerId, modelId);
     if (!resolved) return null;
     await this.register(resolved);
-    return this.runtime.getModel(providerId, modelId) ?? resolved.model;
+    return {
+      model: this.runtime.getModel(providerId, modelId) ?? resolved.model,
+      defaultThinkingLevel: resolved.defaultThinkingLevel,
+    };
   }
 
   /** Resolves the configured default model and registers it in Pi. */
@@ -81,7 +92,7 @@ export class SessionModelRuntime {
   }
 
   /**
-   * Applies a configured selection to a live Session, letting Pi persist and adjust thinking.
+   * Switches a live Session to a different model and applies its configured default, if any.
    * @param session - Live Session whose Host already holds the mutation lock.
    * @param providerId - Configured provider ID; modelId identifies its configured model.
    * @throws {SessionModelNotFoundError} When the selection is unavailable; Pi auth errors propagate.
@@ -91,9 +102,13 @@ export class SessionModelRuntime {
     providerId: string,
     modelId: string,
   ): Promise<void> {
-    const model = await this.resolve(providerId, modelId);
-    if (!model) throw new SessionModelNotFoundError();
-    await session.setModel(model);
+    const selection = await this.resolve(providerId, modelId);
+    if (!selection) throw new SessionModelNotFoundError();
+    if (session.model?.provider === providerId && session.model.id === modelId) return;
+    await session.setModel(selection.model);
+    if (selection.defaultThinkingLevel !== undefined) {
+      session.setThinkingLevel(selection.defaultThinkingLevel);
+    }
   }
 
   /**
@@ -116,9 +131,11 @@ export class SessionModelRuntime {
     return async () => {
       const current = session.model;
       if (current) {
-        const model = await this.resolve(current.provider, current.id);
-        if (!model) throw new SessionModelNotFoundError();
-        if (JSON.stringify(model) !== JSON.stringify(current)) await session.setModel(model);
+        const selection = await this.resolve(current.provider, current.id);
+        if (!selection) throw new SessionModelNotFoundError();
+        if (JSON.stringify(selection.model) !== JSON.stringify(current)) {
+          await session.setModel(selection.model);
+        }
       }
       return task();
     };
