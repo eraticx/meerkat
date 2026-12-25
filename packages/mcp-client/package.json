@@ -20,7 +20,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@earendil-works/pi-mcp": "1.10.0",
+    "@earendil-works/pi-mcp": "1.11.0",
     "@meerkat/tool-execution": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:"
   },

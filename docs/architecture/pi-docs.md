@@ -1,6 +1,6 @@
 # Pi 文档参考
 
-Meerkat 当前锁定 Pi `1.10.0`。仓库不保留 Pi 官方文档副本；本地实现和源码核对直接查阅已安装依赖中的文档与类型声明（`apps/backend/node_modules/@earendil-works/pi-coding-agent/docs/` 及对应 `dist/`）。
+Meerkat 当前锁定 Pi `1.11.0`。仓库不保留 Pi 官方文档副本；本地实现和源码核对直接查阅已安装依赖中的文档与类型声明（`apps/backend/node_modules/@earendil-works/pi-coding-agent/docs/` 及对应 `dist/`）。
 
 在线文档用于了解最新公开用法：
 

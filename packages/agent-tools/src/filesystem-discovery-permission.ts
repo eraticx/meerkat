@@ -12,9 +12,10 @@ import {
 } from "./workspace-path.js";
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu;
+const NARROW_NO_BREAK_SPACE = "\u202F";
 
 /**
- * Creates a permission policy for native file tools using Pi's path normalization.
+ * Creates a permission policy for native file tools aligned with Pi 1.11's path resolution.
  *
  * @param rootPath - Absolute workspace root used to resolve relative tool paths.
  * @param kind - Read or edit permission applied to the normalized target.
@@ -32,26 +33,25 @@ export function createFilePermission(
     check: async (input: unknown) => {
       const rawPath =
         input && typeof input === "object" && "path" in input ? input.path : undefined;
-      const inputPath = normalizeNativeFilePath(
-        typeof rawPath === "string" && rawPath ? rawPath : ".",
-      );
+      const target = typeof rawPath === "string" && rawPath ? rawPath : ".";
       const root = await getCanonicalRoot();
-      if (!(await isWorkspacePath(root, inputPath, additionalRoots))) {
-        return { behavior: "ask", reason: "目标路径位于工作区外。" };
-      }
-      const resolvedPath = await resolvePotentialPath(resolve(root, inputPath));
-      if (isSensitivePath(inputPath) || isSensitivePath(resolvedPath)) {
-        return { behavior: "ask", reason: SENSITIVE_PATH_REASON };
+      for (const candidatePath of collectNativeFileCandidates(target)) {
+        if (!(await isWorkspacePath(root, candidatePath, additionalRoots))) {
+          return { behavior: "ask", reason: "目标路径位于工作区外。" };
+        }
+        const resolvedPath = await resolvePotentialPath(resolve(root, candidatePath));
+        if (isSensitivePath(candidatePath) || isSensitivePath(resolvedPath)) {
+          return { behavior: "ask", reason: SENSITIVE_PATH_REASON };
+        }
       }
       return { behavior: "allow" };
     },
   };
 }
 
-/** Normalizes model paths exactly as Pi's native `ls` and `find` do before execution. */
+/** Normalizes model paths as Pi 1.11's native file tools do, keeping leading `@` and Unicode spaces. */
 export function normalizeNativeFilePath(inputPath: string): string {
-  let normalized = inputPath.replace(UNICODE_SPACES, " ");
-  if (normalized.startsWith("@")) normalized = normalized.slice(1);
+  let normalized = inputPath;
   if (process.platform === "win32") normalized = normalizeWindowsShellPath(normalized);
   if (normalized === "~") return homedir();
   if (
@@ -61,6 +61,36 @@ export function normalizeNativeFilePath(inputPath: string): string {
     return join(homedir(), normalized.slice(2));
   }
   return /^file:\/\//u.test(normalized) ? fileURLToPath(normalized) : normalized;
+}
+
+/** Enumerates the normalized spelling and fallback variants Pi 1.11 probes for existing entries. */
+function collectNativeFileCandidates(inputPath: string): string[] {
+  const candidates = new Set<string>();
+  const spellings = /^file:\/\//u.test(inputPath)
+    ? expandPathSpellings(fileURLToPath(inputPath))
+    : expandPathSpellings(inputPath).map((spelling) => normalizeNativeFilePath(spelling));
+  for (const candidate of spellings) {
+    candidates.add(candidate);
+  }
+  return [...candidates];
+}
+
+function expandPathSpellings(path: string): string[] {
+  const plainSpaces = path.replace(UNICODE_SPACES, " ");
+  return plainSpaces === path
+    ? expandMacOsVariants(path)
+    : [...expandMacOsVariants(path), ...expandMacOsVariants(plainSpaces)];
+}
+
+function expandMacOsVariants(path: string): string[] {
+  const decomposed = path.normalize("NFD");
+  return [
+    path,
+    path.replace(/ (AM|PM)\./giu, `${NARROW_NO_BREAK_SPACE}$1.`),
+    decomposed,
+    path.replaceAll("'", "\u2019"),
+    decomposed.replaceAll("'", "\u2019"),
+  ];
 }
 
 function normalizeWindowsShellPath(inputPath: string): string {

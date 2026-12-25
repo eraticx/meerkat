@@ -1,6 +1,6 @@
 # MCP Client
 
-会话 MCP 使用 Pi `1.10.0` 的 `createMcpExtension()` 与 `createToolSearchExtension()`。Backend 的 `src/mcp/pi-extension.ts` 负责把应用配置、权限和 工具执行登记 接到 Pi 公共扩展 API；Pi 负责协议通信、动态工具注册、资源工具、连接恢复和关闭。不导入 Pi 私有模块，不修改私有 registry 或 `agent.state.tools`。
+会话 MCP 使用 Pi `1.11.0` 的 `createMcpExtension()` 与 `createToolSearchExtension()`。Backend 的 `src/mcp/pi-extension.ts` 负责把应用配置、权限和 工具执行登记 接到 Pi 公共扩展 API；Pi 负责协议通信、动态工具注册、资源工具、连接恢复和关闭。不导入 Pi 私有模块，不修改私有 registry 或 `agent.state.tools`。
 
 协议协商保持 Pi 默认 `auto` 模式：默认先发 `initialize` 兼容既有服务端，遇到拒绝 `initialize` 的 MCP `2026-07-28` 无状态服务端时由 Pi 自动降级到 `server/discover`（stdio 服务端退出或拒绝时单次重启），Backend 状态观察器同步跟踪 `initialize`、`server/discover` 与 `tools/list`，避免降级期间误报连接失败。
 

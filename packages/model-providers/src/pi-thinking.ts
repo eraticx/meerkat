@@ -4,6 +4,7 @@ import { getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/pro
 const catalog = getBuiltinProviders().flatMap<Model<Api>>((provider) => getBuiltinModels(provider));
 const thinkingCompatKeys = {
   "anthropic-messages": ["forceAdaptiveThinking", "allowEmptySignature"],
+  "google-generative-ai": ["thinkingConfig", "requiresToolCallId", "supportsStrictMode"],
   "openai-completions": [
     "supportsReasoningEffort",
     "thinkingFormat",
